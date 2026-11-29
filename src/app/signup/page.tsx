@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { createClient } from "@/lib/supabase/client"
 import { safeNextPath } from "@/lib/safe-next"
+import { CAPTCHA_FAILED, CAPTCHA_NOT_READY, isCaptchaFailure } from "@/lib/captcha"
+import { useCaptcha } from "@/components/turnstile"
 import { Button } from "@/components/ui/button"
 import { ACTION_BUTTON_FULL } from "@/lib/action-button"
 import { Input } from "@/components/ui/input"
@@ -20,6 +22,8 @@ export default function SignupPage() {
     const [passwordConfirm, setPasswordConfirm] = useState("")
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    // ★ロボットよけ（M-B1・src/lib/captcha.ts）。環境変数が無いあいだは何も出さず、トークンも渡さない
+    const captcha = useCaptcha()
 
     const handleSignup = async (e: React.FormEvent) => {
         e.preventDefault()
@@ -35,6 +39,12 @@ export default function SignupPage() {
             return
         }
 
+        // 念のための守り（確かめが終わるまでボタンを押せないので、Enter でもふつうは送られない）
+        if (!captcha.ready) {
+            setError(CAPTCHA_NOT_READY)
+            return
+        }
+
         setLoading(true)
 
         const supabase = createClient()
@@ -45,11 +55,14 @@ export default function SignupPage() {
             // この intended_role を読んで public.profiles.role を決める。渡さないと
             // 既定の 'owner' に落ちてしまう（業者なのにオーナー扱いになる）。
             // 統合前の現プロジェクトにはこのトリガが無く、options.data は無視されるだけで無害。
-            options: { data: { intended_role: 'vendor' } },
+            options: { data: { intended_role: 'vendor' }, ...captcha.options },
         })
+        // ★トークンは 1 回しか使えないので、成否にかかわらず部品を作り直す
+        captcha.renew()
 
         if (authError) {
-            setError("アカウント作成に失敗しました。別のメールアドレスをお試しください。")
+            // ★ロボットよけで断られたときだけ別の文
+            setError(isCaptchaFailure(authError) ? CAPTCHA_FAILED : "アカウント作成に失敗しました。別のメールアドレスをお試しください。")
             setLoading(false)
             return
         }
@@ -108,7 +121,8 @@ export default function SignupPage() {
                                 minLength={6}
                             />
                         </div>
-                        <Button type="submit" className={ACTION_BUTTON_FULL} disabled={loading}>
+                        {captcha.widget}
+                        <Button type="submit" className={ACTION_BUTTON_FULL} disabled={loading || !captcha.ready}>
                             {loading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                             アカウントを作成
                         </Button>

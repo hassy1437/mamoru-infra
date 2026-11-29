@@ -1,7 +1,7 @@
 /**
  * ダークモード見え方 before/after 検証スクリプト（Chromium で prefers-color-scheme: dark をエミュレート）
  *
- * 前提: 開発サーバ起動済み (http://localhost:3000)、.env.local に TEST_EMAIL/TEST_PASSWORD。
+ * 前提: 開発サーバ起動済み (http://localhost:3000)、.env.local に TEST_EMAIL/SUPABASE_SERVICE_ROLE_KEY（scripts/lib-e2e-login.mjs）。
  *       LABEL=before|after, SOUKATSU_ID=<点検フォーム用 soukatsu id> を env で渡す。
  * 出力: .tmp/darkmode/<LABEL>/*.png + computed.json
  *
@@ -10,6 +10,7 @@
 import { chromium } from "@playwright/test"
 import fs from "fs"
 import path from "path"
+import { loginPage } from "./lib-e2e-login.mjs"
 
 const ENV = Object.fromEntries(
   fs.readFileSync(".env.local", "utf8").split(/\r?\n/)
@@ -41,11 +42,8 @@ async function main() {
   const computed = {}
 
   // login
-  await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded", timeout: 60000 })
-  await page.fill("#email", ENV.TEST_EMAIL)
-  await page.fill("#password", ENV.TEST_PASSWORD)
-  await page.click('button[type="submit"]')
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30000 })
+  // ★ログインの画面（パスワード）はロボットよけで断られるので、1 回だけ使えるリンクで入る（M-B1・scripts/lib-e2e-login.mjs）
+  await loginPage(page, { base: BASE, env: ENV })
 
   for (const p of PAGES) {
     try {

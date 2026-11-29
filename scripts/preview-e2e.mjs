@@ -6,6 +6,7 @@
 import { chromium } from "@playwright/test"
 import fs from "fs"
 import path from "path"
+import { loginPage } from "./lib-e2e-login.mjs"
 
 const ENV = Object.fromEntries(
   fs.readFileSync(".env.local", "utf8").split(/\r?\n/)
@@ -24,13 +25,8 @@ async function main() {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ja-JP" })
   const page = await context.newPage()
 
-  await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded", timeout: 90000 })
-  await page.locator("#email").waitFor({ state: "visible", timeout: 90000 })
-  await page.waitForTimeout(800)
-  await page.fill("#email", ENV.TEST_EMAIL)
-  await page.fill("#password", ENV.TEST_PASSWORD)
-  await page.click('button[type="submit"]')
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 60000 })
+  // ★ログインの画面（パスワード）はロボットよけで断られるので、1 回だけ使えるリンクで入る（M-B1・scripts/lib-e2e-login.mjs）
+  await loginPage(page, { base: BASE, env: ENV })
 
   const previewBtn = () => page.getByRole("button", { name: "報告書表紙プレビュー" })
 

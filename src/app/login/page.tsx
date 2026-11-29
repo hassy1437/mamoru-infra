@@ -6,6 +6,8 @@ import Link from "next/link"
 import { createClient } from "@/lib/supabase/client"
 import { markMyPasswordSet } from "@/lib/password-mark"
 import { DEFAULT_AFTER_LOGIN, safeNextPath } from "@/lib/safe-next"
+import { CAPTCHA_FAILED, CAPTCHA_NOT_READY, isCaptchaFailure } from "@/lib/captcha"
+import { useCaptcha } from "@/components/turnstile"
 import { Button } from "@/components/ui/button"
 import { ACTION_BUTTON_FULL } from "@/lib/action-button"
 import { Input } from "@/components/ui/input"
@@ -25,9 +27,16 @@ function LoginForm() {
     const [password, setPassword] = useState("")
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    // ★ロボットよけ（M-B1・src/lib/captcha.ts）。環境変数が無いあいだは何も出さず、トークンも渡さない
+    const captcha = useCaptcha()
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault()
+        // 念のための守り（確かめが終わるまでボタンを押せないので、Enter でもふつうは送られない）
+        if (!captcha.ready) {
+            setError(CAPTCHA_NOT_READY)
+            return
+        }
         setLoading(true)
         setError(null)
 
@@ -35,10 +44,14 @@ function LoginForm() {
         const { error: authError } = await supabase.auth.signInWithPassword({
             email,
             password,
+            options: { ...captcha.options },
         })
+        // ★トークンは 1 回しか使えないので、成否にかかわらず部品を作り直す
+        captcha.renew()
 
         if (authError) {
-            setError("メールアドレスまたはパスワードが正しくありません。")
+            // ★ロボットよけで断られたときだけ別の文（それ以外は今までどおり、どちらが違うかは言わない）
+            setError(isCaptchaFailure(authError) ? CAPTCHA_FAILED : "メールアドレスまたはパスワードが正しくありません。")
             setLoading(false)
             return
         }
@@ -96,7 +109,8 @@ function LoginForm() {
                             パスワードをお忘れの方
                         </Link>
                     </p>
-                    <Button type="submit" className={ACTION_BUTTON_FULL} disabled={loading}>
+                    {captcha.widget}
+                    <Button type="submit" className={ACTION_BUTTON_FULL} disabled={loading || !captcha.ready}>
                         {loading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                         ログイン
                     </Button>

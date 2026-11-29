@@ -4,10 +4,11 @@
  * 前提:
  *   - 開発サーバが起動していること（npm run dev → http://localhost:3000）
  *   - .env.local に以下を記載（認証情報はチャット/コードに残さない）:
- *       TEST_EMAIL / TEST_PASSWORD … 実在するテストユーザーの認証情報
+ *       TEST_EMAIL … 実在するテストユーザーのメールアドレス
+ *       SUPABASE_SERVICE_ROLE_KEY … ログインのリンクを作るサーバーの鍵（scripts/lib-e2e-login.mjs・★本番を書き換えられる鍵）
  *
  * フロー:
- *   1. /login でサインイン
+ *   1. 1 回だけ使えるリンクでサインイン（ロボットよけの対象外・scripts/lib-e2e-login.mjs）
  *   2. /properties/new で全23設備を選択したテスト物件を作成（UI操作）
  *   3. /inspection/new?propertyId= で総括表を作成（UI操作）
  *   4. /inspection/{id}/itiran で点検者一覧を作成（UI操作）
@@ -19,6 +20,7 @@
 import { chromium } from "@playwright/test";
 import fs from "fs";
 import path from "path";
+import { loginPage } from "./lib-e2e-login.mjs";
 
 function readEnvLocal() {
   const p = path.join(process.cwd(), ".env.local");
@@ -35,11 +37,10 @@ const ENV = readEnvLocal();
 const BASE_URL = process.env.BASE_URL || ENV.BASE_URL || "http://localhost:3000";
 // 認証情報は .env.local からのみ取得（チャット/コードには残さない）
 const EMAIL = ENV.TEST_EMAIL || process.env.TEST_EMAIL;
-const PASSWORD = ENV.TEST_PASSWORD || process.env.TEST_PASSWORD;
 const OUT_DIR = path.join(process.cwd(), "screenshots");
 
-if (!EMAIL || !PASSWORD) {
-  console.error("ERROR: .env.local に TEST_EMAIL / TEST_PASSWORD を記載してください。");
+if (!EMAIL) {
+  console.error("ERROR: .env.local に TEST_EMAIL を記載してください。");
   process.exit(1);
 }
 
@@ -105,11 +106,8 @@ async function main() {
 
   // ---------- 1. ログイン ----------
   console.log("[1] ログイン...");
-  await page.goto(`${BASE_URL}/login`, { waitUntil: "networkidle" });
-  await page.fill("#email", EMAIL);
-  await page.fill("#password", PASSWORD);
-  await page.click('button[type="submit"]');
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30000 });
+  // ★ログインの画面（パスワード）はロボットよけで断られるので、1 回だけ使えるリンクで入る（M-B1・scripts/lib-e2e-login.mjs）
+  await loginPage(page, { base: BASE_URL, env: { ...ENV, TEST_EMAIL: EMAIL } });
   console.log("    OK →", page.url());
 
   // ---------- 2. テスト物件作成（UI） ----------

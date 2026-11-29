@@ -1,11 +1,14 @@
 /**
  * トップ（/）ログイン画面化 E2E（入口の両系統を必ず確認）
  * 出力: .tmp/top-login/manifest.json
- * 既存 test@test.com を使用（新規データ作成なし）。
+ * テスト用の口座（.env.local の TEST_EMAIL）を使用（新規データ作成なし）。
+ * ★ログインの画面の確かめは /auth/v1/token を page.route で差し替える（本番に送らない・M-B1・2026-11-29）。
+ *   ログインしたあとの確かめは scripts/lib-e2e-login.mjs のリンクで入る（本番の generateLink・メールは送らない）。
  */
 import { chromium } from "@playwright/test"
 import fs from "fs"
 import path from "path"
+import { loginPage } from "./lib-e2e-login.mjs"
 
 const ENV = Object.fromEntries(
   fs.readFileSync(".env.local", "utf8").split(/\r?\n/)
@@ -43,20 +46,58 @@ async function main() {
     await ctx.close()
   }
 
+  // ===== ログインの画面そのもの（★本番には送らない・/auth/v1/token は page.route で差し替える・M-B1・2026-11-29）=====
+  {
+    const ctx = await browser.newContext({ locale: "ja-JP" })
+    const page = await ctx.newPage()
+    let reply = null
+    const sentTokens = []
+    await page.route("**/auth/v1/token**", async (route) => {
+      let body = {}
+      try { body = JSON.parse(route.request().postData() || "{}") } catch { body = {} }
+      // ★トークンそのものは残さない（有無だけ）
+      sentTokens.push(!!body.gotrue_meta_security?.captcha_token)
+      await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify(reply) })
+    })
+    const submit = async () => {
+      // ロボットよけの部品があるとき（NEXT_PUBLIC_TURNSTILE_SITE_KEY）は、トークンが取れてボタンが押せるまで待つ
+      await page.waitForFunction(() => !document.querySelector('button[type="submit"]')?.disabled, null, { timeout: 60000 })
+      await page.click('button[type="submit"]')
+    }
+    const shown = (text) => page.getByText(text).first().waitFor({ timeout: 20000 }).then(() => true).catch(() => false)
+
+    await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded", timeout: 90000 })
+    await page.locator("#email").waitFor({ state: "visible", timeout: 90000 })
+    await page.waitForTimeout(800)
+    await page.fill("#email", "no-such-user-toplogin@example.com")
+    await page.fill("#password", "not-a-real-password")
+
+    reply = { code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" }
+    await submit()
+    check("画面: パスワード違いは今までの文", await shown("メールアドレスまたはパスワードが正しくありません。"))
+
+    reply = { code: 400, error_code: "captcha_failed", msg: "captcha protection: request disallowed (timeout-or-duplicate)" }
+    await submit()
+    check("画面: ロボットよけで断られたときだけ別の文", await shown("ロボットでないことの確かめが通りませんでした。もう一度お試しください。"))
+    check("画面: 断られたらログインの画面に残る", new URL(page.url()).pathname === "/login", pathOf(page.url()))
+
+    const hasWidget = (await page.locator("[data-captcha]").count()) > 0
+    check(hasWidget ? "画面: 部品があるときは 2 回ともトークンを渡す" : "画面: 部品が無いときはトークンを渡さない（いまと同じ）",
+      sentTokens.length === 2 && sentTokens.every((t) => t === hasWidget), `部品=${hasWidget} トークン=${JSON.stringify(sentTokens)}`)
+    await ctx.close()
+  }
+
   // ===== ログイン系 =====
   {
     const ctx = await browser.newContext({ locale: "ja-JP" })
     const page = await ctx.newPage()
 
-    // 3) /login でログイン → /tool
-    await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded", timeout: 90000 })
-    await page.locator("#email").waitFor({ state: "visible", timeout: 90000 })
-    await page.waitForTimeout(800)
-    await page.fill("#email", ENV.TEST_EMAIL)
-    await page.fill("#password", ENV.TEST_PASSWORD)
-    await page.click('button[type="submit"]')
-    await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 60000 })
-    check("ログイン → /tool", new URL(page.url()).pathname === "/tool", pathOf(page.url()))
+    // 3) テスト用の口座でリンクから入る → /tool
+    // ★ログインの画面（パスワード）はロボットよけで断られるので、1 回だけ使えるリンクで入る（M-B1・scripts/lib-e2e-login.mjs）
+    //   ★ログインの画面の成功の道（パスワードが合う → 印を付ける → 戻り先へ）は、この E2E では見ていない
+    //     （本物のパスワードのログインはオンにすると通らず、page.route では本物のセッションが作れないため）
+    await loginPage(page, { base: BASE, env: ENV })
+    check("リンクで入って /tool（ログインの画面は通らない）", new URL(page.url()).pathname === "/tool", pathOf(page.url()))
 
     // 4) ログイン済みで / → /tool
     await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded", timeout: 90000 })
@@ -70,6 +111,9 @@ async function main() {
 
     // 6) ログアウト → /login
     await page.goto(`${BASE}/tool`, { waitUntil: "domcontentloaded", timeout: 90000 })
+    // ★画面の準備（ハイドレーション）を待ってから押す。開発サーバーを起こした直後は、待たないと押しても何も起きず落ちた（2026-11-29）
+    await page.waitForLoadState("networkidle").catch(() => {})
+    await page.waitForTimeout(800)
     await page.getByRole("button", { name: /ログアウト/ }).first().click().catch(async () => {
       // ボタン名が異なる場合のフォールバック
       await page.locator("button", { hasText: "ログアウト" }).first().click()

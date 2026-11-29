@@ -6,6 +6,7 @@
 import { chromium } from "@playwright/test"
 import fs from "fs"
 import path from "path"
+import { loginPage } from "./lib-e2e-login.mjs"
 
 const ENV = Object.fromEntries(
   fs.readFileSync(".env.local", "utf8").split(/\r?\n/)
@@ -39,13 +40,8 @@ async function main() {
   // 表示中のモバイルブロック（active のみ md:hidden space-y-3）内の最初の交付番号
   const activeFirstBangou = () => page.locator('div.md\\:hidden.space-y-3 input[placeholder="交付番号"]').first()
 
-  await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded", timeout: 90000 })
-  await page.locator("#email").waitFor({ state: "visible", timeout: 90000 })
-  await page.waitForTimeout(1000) // dev hydration を待つ（クリックが no-op になるのを防ぐ）
-  await page.fill("#email", ENV.TEST_EMAIL)
-  await page.fill("#password", ENV.TEST_PASSWORD)
-  await page.click('button[type="submit"]')
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 60000 })
+  // ★ログインの画面（パスワード）はロボットよけで断られるので、1 回だけ使えるリンクで入る（M-B1・scripts/lib-e2e-login.mjs）
+  await loginPage(page, { base: BASE, env: ENV })
 
   const getIdByLabel = async (label) => {
     await page.goto(`${BASE}/inspectors`, { waitUntil: "domcontentloaded", timeout: 60000 })

@@ -1,7 +1,7 @@
 /**
  * PR-4 itiran×点検者マスタ統合 E2E 検証（test@test.com / vp375）
  *
- * 前提: 開発サーバ起動済み (http://localhost:3000)、.env.local に TEST_EMAIL/TEST_PASSWORD。
+ * 前提: 開発サーバ起動済み (http://localhost:3000)、.env.local に TEST_EMAIL/SUPABASE_SERVICE_ROLE_KEY（scripts/lib-e2e-login.mjs）。
  *       SOUKATSU_ID env に PR4TEST 用 soukatsu の id（事前作成済み）。
  *
  * シナリオ:
@@ -15,6 +15,7 @@
 import { chromium } from "@playwright/test"
 import fs from "fs"
 import path from "path"
+import { loginPage } from "./lib-e2e-login.mjs"
 
 function readEnvLocal() {
   const txt = fs.readFileSync(path.join(process.cwd(), ".env.local"), "utf8")
@@ -29,15 +30,14 @@ function readEnvLocal() {
 const ENV = readEnvLocal()
 const BASE = "http://localhost:3000"
 const EMAIL = ENV.TEST_EMAIL
-const PASSWORD = ENV.TEST_PASSWORD
 const SOUKATSU_ID = process.env.SOUKATSU_ID
 const ITIRAN_URL = `${BASE}/inspection/${SOUKATSU_ID}/itiran`
 const OUT = path.join(process.cwd(), ".tmp", "pr4itiran-e2e")
 const SHOTS = path.join(OUT, "shots")
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 
-if (!EMAIL || !PASSWORD || !SOUKATSU_ID) {
-  console.error("ERROR: TEST_EMAIL/TEST_PASSWORD/SOUKATSU_ID が必要です")
+if (!EMAIL || !SOUKATSU_ID) {
+  console.error("ERROR: TEST_EMAIL/SOUKATSU_ID が必要です")
   process.exit(1)
 }
 fs.mkdirSync(SHOTS, { recursive: true })
@@ -98,11 +98,8 @@ async function main() {
   }
 
   // ---------- login ----------
-  await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded", timeout: 60000 })
-  await page.fill("#email", EMAIL)
-  await page.fill("#password", PASSWORD)
-  await page.click('button[type="submit"]')
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30000 })
+  // ★ログインの画面（パスワード）はロボットよけで断られるので、1 回だけ使えるリンクで入る（M-B1・scripts/lib-e2e-login.mjs）
+  await loginPage(page, { base: BASE, env: ENV })
   console.log("login OK ->", page.url())
 
   // ========== PHASE 0件 ==========

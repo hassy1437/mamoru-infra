@@ -85,12 +85,13 @@ export default function PrivacyPage() {
                           2. 電気通信事業法の外部送信の決まりの対象か
                           3. 国名（米国）。web の /privacy の作り直し（P1）でそろえる
                         ★入力を読まないことは Cloudflare の説明（developers.cloudflare.com/turnstile/ の「does not access, store, or transmit … form entries」）による。
+                        ★「ブラウザの種類・使える機能」は Turnstile Privacy Addendum の User-Agent・TLS の指紋と、開発者の文書の「probing for web APIs」による（マッチング側の /privacy と同じ言い方）。
                         ★Cookie を使うかは、同社の文書に明言が無かったので「場合があります」 */}
                     <section className="space-y-3">
                         <h2 className="text-lg font-bold text-slate-900">7. ロボットによる不正な利用の防止</h2>
                         <ul className="list-disc pl-6 space-y-1">
                             <li>ログイン・新規登録の画面と、パスワードの再設定のメールを送る画面では、自動で送信するプログラム（ロボット）による不正な利用を防ぐため、Cloudflare, Inc. の確かめ（Turnstile）を使います。</li>
-                            <li>このとき、IP アドレスや、ブラウザの種類・環境など、ロボットかどうかを見分けるための情報が同社へ送られます。同社の説明では、この確かめは、入力したメールアドレスやパスワードを読み取りません。</li>
+                            <li>このとき、IP アドレスや、ブラウザの種類・使える機能など、ロボットかどうかを見分けるための情報が同社へ送られます。同社の説明では、この確かめは、入力したメールアドレスやパスワードを読み取りません。</li>
                             <li>同社は、これらの情報を、ロボットを見分ける仕組みの改善にも利用します。また、ロボットを見分けるために、同社が自社の Cookie などを使う場合があります。</li>
                         </ul>
                     </section>

@@ -96,6 +96,42 @@ describe("部品（src/components/turnstile.tsx）", () => {
     })
 })
 
+/**
+ * ★プライバシーポリシーの見張り（2026-12-01）。部品が Cloudflare のスクリプトを読む作りのあいだは、
+ *   ポリシーに Cloudflare への送信を書いておく（★出す順番は「ポリシー → 鍵 → Supabase でオン」・マッチング側の docs/DEPLOYMENT_NOTES.md の M-B1）。
+ *   コメントを外し、JSX のタグと空白（改行を含む）を消してから比べる（★コメントに残った字で通らないように・JSX は空白で折り返すため）。
+ */
+describe("見張り: ロボットよけ（Cloudflare Turnstile）とプライバシーポリシー（src/app/privacy/page.tsx）", () => {
+    const stripComments = (src: string) =>
+        src
+            .replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, "")
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .split(/\r?\n/)
+            .filter((l) => !/^\s*\/\//.test(l))
+            .join("\n")
+    const flat = (src: string) => stripComments(src).replace(/<[^>]+>/g, "").replace(/\s+/g, "")
+    const has = (text: string, phrase: string) => text.includes(phrase.replace(/\s+/g, ""))
+
+    it("条件: 部品が Cloudflare の本家からスクリプトを読む作りになっている（★これが崩れたら、この見張りを見直す）", () => {
+        expect(TURNSTILE_SCRIPT_SRC.startsWith("https://challenges.cloudflare.com/")).toBe(true)
+        expect(stripComments(read("src/components/turnstile.tsx"))).toContain("s.src = TURNSTILE_SCRIPT_SRC")
+    })
+
+    it("7 節: 同社へ送られる情報と、入力した内容を読み取らないこと（同社の説明）と、同社が改善にも使うことを書いている", () => {
+        const p = flat(read("src/app/privacy/page.tsx"))
+        expect(has(p, "Cloudflare, Inc. の確かめ（Turnstile）を使います")).toBe(true)
+        expect(has(p, "ロボットかどうかを見分けるための情報が同社へ送られます")).toBe(true)
+        expect(has(p, "同社の説明では、この確かめは、入力したメールアドレスやパスワードを読み取りません")).toBe(true)
+        expect(has(p, "同社は、これらの情報を、ロボットを見分ける仕組みの改善にも利用します")).toBe(true)
+        expect(has(p, "同社が自社の Cookie などを使う場合があります")).toBe(true)
+    })
+
+    it("2 節: 利用目的に、ロボットによる不正な送信の防止を書いている", () => {
+        const p = flat(read("src/app/privacy/page.tsx"))
+        expect(has(p, "不正な利用の防止（ロボットによる不正な送信の防止を含みます）")).toBe(true)
+    })
+})
+
 describe("見張り: 認証のメールやパスワードのログインを頼む所は、どれもロボットよけのトークンを渡す（★名前で決め打ちしない）", () => {
     // ★Supabase のロボットよけが守る口（ログイン・登録・パスワードの再設定）。足されたら気づく
     const GUARDED = ["signInWithOtp(", "signUp(", "signInWithPassword(", "resetPasswordForEmail("]

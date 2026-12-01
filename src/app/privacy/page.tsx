@@ -23,8 +23,9 @@ export default function PrivacyPage() {
             <main className="mx-auto max-w-4xl px-4 py-12">
                 <h1 className="mb-8 text-3xl font-bold text-slate-900">プライバシーポリシー</h1>
                 <div className="prose prose-slate max-w-none space-y-6 text-sm leading-relaxed text-slate-700">
-                    {/* ★地図・見取り図（地図などの改善 3・6）を足した日。公開する日がずれたら、その日に直す（山本さんの確認のあと） */}
-                    <p>最終更新日: 2026年11月11日</p>
+                    {/* ★ロボットよけ（Cloudflare Turnstile・M-B1）を足した日（2026-12-01。その前は 2026-11-11＝地図・見取り図）。
+                        マージ（＝本番に出る日）がずれたら、その日に直す */}
+                    <p>最終更新日: 2026年12月1日</p>
 
                     <section className="space-y-3">
                         <h2 className="text-lg font-bold text-slate-900">1. 収集する情報</h2>
@@ -45,6 +46,7 @@ export default function PrivacyPage() {
                             <li>ユーザーサポートへの対応</li>
                             <li>サービスの改善・新機能の開発</li>
                             <li>利用規約に違反する行為への対応</li>
+                            <li>不正な利用の防止（ロボットによる不正な送信の防止を含みます）</li>
                         </ul>
                     </section>
 
@@ -74,15 +76,34 @@ export default function PrivacyPage() {
                         </ul>
                     </section>
 
+                    {/* ★2026-12-01（M-B1・src/components/turnstile.tsx・src/lib/captcha.test.ts）: ロボットよけ（Cloudflare Turnstile）。
+                        ★部品は NEXT_PUBLIC_TURNSTILE_SITE_KEY を入れるまで出ない。出す順番は「このポリシー → 鍵 → Supabase でオン」（マッチング側の docs/DEPLOYMENT_NOTES.md）。
+                        ★使う所: ログイン・新規登録・パスワードを忘れた（再設定のメールを送る画面）。パスワードを入れ直す画面（update-password）では使わない。
+                        ★山本さん（弁護士）の確認が要る点:
+                          1. Cloudflare の Turnstile Privacy Addendum（2025-06-18 版）では、ロボットの判定は「処理者」だが、判定の仕組みの改善は同社が自ら「管理者」として使う。
+                             委託か提供か（「3. 情報の第三者提供」の「同意がある場合、または法令に基づく場合を除き、提供しない」との関係）。情報はブラウザから同社へ直接送られる
+                          2. 電気通信事業法の外部送信の決まりの対象か
+                          3. 国名（米国）。web の /privacy の作り直し（P1）でそろえる
+                        ★入力を読まないことは Cloudflare の説明（developers.cloudflare.com/turnstile/ の「does not access, store, or transmit … form entries」）による。
+                        ★Cookie を使うかは、同社の文書に明言が無かったので「場合があります」 */}
                     <section className="space-y-3">
-                        <h2 className="text-lg font-bold text-slate-900">7. データの削除</h2>
+                        <h2 className="text-lg font-bold text-slate-900">7. ロボットによる不正な利用の防止</h2>
+                        <ul className="list-disc pl-6 space-y-1">
+                            <li>ログイン・新規登録の画面と、パスワードの再設定のメールを送る画面では、自動で送信するプログラム（ロボット）による不正な利用を防ぐため、Cloudflare, Inc. の確かめ（Turnstile）を使います。</li>
+                            <li>このとき、IP アドレスや、ブラウザの種類・環境など、ロボットかどうかを見分けるための情報が同社へ送られます。同社の説明では、この確かめは、入力したメールアドレスやパスワードを読み取りません。</li>
+                            <li>同社は、これらの情報を、ロボットを見分ける仕組みの改善にも利用します。また、ロボットを見分けるために、同社が自社の Cookie などを使う場合があります。</li>
+                        </ul>
+                    </section>
+
+                    <section className="space-y-3">
+                        <h2 className="text-lg font-bold text-slate-900">8. データの削除</h2>
                         {/* ★「関連する全てのデータを速やかに削除」と書いていたが、そうする仕組みが無かった（第3編の読み合わせ・2026-10-17）。
                             web のプライバシーポリシーに一本化するまでの間、事実どおりに書く */}
                         <p>アカウントの削除をご希望の場合は、運営までご連絡ください。点検の記録や報告書、ご請求の記録など、法令や料金のお支払い・紛争への対応のために必要な情報は、その目的に必要な期間保存したうえで削除します。</p>
                     </section>
 
                     <section className="space-y-3">
-                        <h2 className="text-lg font-bold text-slate-900">8. お問い合わせ</h2>
+                        <h2 className="text-lg font-bold text-slate-900">9. お問い合わせ</h2>
                         <p>プライバシーに関するお問い合わせは、お問い合わせページからご連絡ください。</p>
                     </section>
                 </div>

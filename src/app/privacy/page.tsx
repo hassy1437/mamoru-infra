@@ -23,9 +23,9 @@ export default function PrivacyPage() {
             <main className="mx-auto max-w-4xl px-4 py-12">
                 <h1 className="mb-8 text-3xl font-bold text-slate-900">プライバシーポリシー</h1>
                 <div className="prose prose-slate max-w-none space-y-6 text-sm leading-relaxed text-slate-700">
-                    {/* ★ロボットよけ（Cloudflare Turnstile・M-B1）を足した日（2026-12-01。その前は 2026-11-11＝地図・見取り図）。
-                        マージ（＝本番に出る日）がずれたら、その日に直す */}
-                    <p>最終更新日: 2026年12月1日</p>
+                    {/* ★ロボットよけ（Cloudflare Turnstile・M-B1）を足した日（本番に出たのは 2026-12-02 の朝。書いたのは 12-01。その前は 2026-11-11＝地図・見取り図）。
+                        次に中身を変えたら、この日付も変える */}
+                    <p>最終更新日: 2026年12月2日</p>
 
                     <section className="space-y-3">
                         <h2 className="text-lg font-bold text-slate-900">1. 収集する情報</h2>

@@ -17,8 +17,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { AlertTriangle, CheckCheck, ChevronDown, Eye, FileDown, Loader2, Save, WifiOff } from "lucide-react"
 import { toast } from "sonner"
 import { friendlyError } from "@/lib/error-messages"
-import { supabase } from "@/lib/supabase"
-import { loadDraftLocal, saveDraftLocal } from "@/lib/local-draft"
+import { useFormDraft } from "@/hooks/use-form-draft"
+import { NOT_SAVED_ANYWHERE, savedOnDeviceText } from "@/lib/draft-messages"
 import { toDateInputValue, formatJstDateTime } from "@/lib/date-utils"
 import { BEKKI_KIKI_ONLY_INSPECTION_TYPE, bekkiInspectionTypeDefault } from "@/lib/bekki-inspection-type"
 import {
@@ -337,55 +337,32 @@ export default function BekkiResultFormBase({
         witness,
     ])
 
-    const persistDraft = useCallback(async (clearMessage = true) => {
+    // ★保存の順番（端末 → サーバー）と、控えの決まりは src/hooks/use-form-draft.ts
+    const { save, findNewer } = useFormDraft({ dbTable, itiranId, soukatsuId, propertyId, payload, savedPayload, savedUpdatedAt })
+
+    /** @returns 残せた場所（server・device・none）。残せなければ false。byUser … 本人がボタンを押した（自動保存と区別する） */
+    const persistDraft = useCallback(async (clearMessage = true, byUser = clearMessage) => {
         setError(null)
         if (clearMessage) setSaveMessage(null)
 
-        // Always save locally for offline resilience
-        const localKey = `${dbTable}:${itiranId}`
-        try {
-            await saveDraftLocal(localKey, {
-                soukatsu_id: soukatsuId,
-                itiran_id: itiranId,
-                property_id: propertyId ?? null,
-                payload,
-            })
-        } catch {
-            // IndexedDB failure is non-critical
-        }
-
-        // Try saving to Supabase (may fail if offline)
-        if (!navigator.onLine) {
-            setSaveMessage(`ローカル保存済み (オフライン): ${formatJstDateTime(new Date())}`)
-            return true
-        }
-
-        const { error: saveError } = await supabase
-            .from(dbTable)
-            .upsert(
-                {
-                    soukatsu_id: soukatsuId,
-                    itiran_id: itiranId,
-                    property_id: propertyId ?? null,
-                    payload,
-                    updated_at: new Date().toISOString(),
-                },
-                { onConflict: "itiran_id" },
-            )
-
-        if (saveError) {
-            const msg = saveError.message.includes(dbTable)
-                ? "保存テーブルが未作成です。SQLをSupabaseで実行してください。"
-                : friendlyError(saveError)
+        const result = await save({ byUser })
+        if (result.where === "failed") {
+            const msg = !result.error
+                ? NOT_SAVED_ANYWHERE
+                : result.error.message.includes(dbTable)
+                    ? "保存テーブルが未作成です。SQLをSupabaseで実行してください。"
+                    : friendlyError(result.error)
             setError(msg)
             toast.error(msg)
             return false
         }
-
-        setSaveMessage(`保存しました: ${formatJstDateTime(new Date())}`)
-        toast.success("保存しました")
-        return true
-    }, [dbTable, itiranId, payload, propertyId, soukatsuId])
+        if (result.where === "device") setSaveMessage(savedOnDeviceText())
+        if (result.where === "server") {
+            setSaveMessage(`保存しました: ${formatJstDateTime(new Date())}`)
+            toast.success("保存しました")
+        }
+        return result.where
+    }, [dbTable, save])
 
     const handleSave = useCallback(async () => {
         setSaving(true)
@@ -456,7 +433,7 @@ export default function BekkiResultFormBase({
                 setError(gate)
                 return
             }
-            const savedOk = await persistDraft(false)
+            const savedOk = await persistDraft(false, true)
             if (!savedOk) return
 
             const blob = await generatePdfBlob()
@@ -491,19 +468,16 @@ export default function BekkiResultFormBase({
         return () => { if (restoreReadyRef.current) persistDraftRef.current(false) }
     }, [])
 
-    // オフライン下書きの復元: ローカル(IndexedDB)がサーバー保存より新しければ初期化後に復元する。
-    // saveDraftLocal で常にローカル保存しているが従来は読み戻していなかった（書込専用）ため追加。
+    // 控えの復元: 画面が読んだ保存より新しい控えがあれば、初期化後に戻す（src/hooks/use-form-draft.ts の findNewer）。
     // 完了後に restoreReadyRef を立て、以降の自動保存（unmount 等）を許可する。
     useEffect(() => {
         let cancelled = false
-        loadDraftLocal(`${dbTable}:${itiranId}`).then((draft) => {
+        findNewer().then((draft) => {
             if (cancelled) return
             try {
                 if (!draft) return
-                const serverAt = savedUpdatedAt ?? ""
-                if (serverAt && draft.savedAt <= serverAt) return // サーバーが同等以上に新しい→復元不要
-                const p = (draft.payload as { payload?: Partial<BekkiBasePayload> } | null)?.payload
-                if (!p || typeof p !== "object") return
+                const p = draft.payload
+                setJudgmentsDefaulted(isJudgmentsDefaulted(p))
                 setFormName(coerceString(p.form_name, initial.building_name ?? ""))
                 setFireManager(coerceString(p.fire_manager, initial.fire_manager_name ?? ""))
                 setWitness(normalizeBekkiWitnessForState(coerceString(p.witness)))
@@ -525,7 +499,7 @@ export default function BekkiResultFormBase({
                     }
                     return next
                 })
-                setSaveMessage("オフラインの下書きを復元しました")
+                setSaveMessage(draft.unsent ? "オフラインの下書きを復元しました" : `最終保存: ${formatSavedAt(draft.savedAt)}`)
             } finally {
                 if (!cancelled) restoreReadyRef.current = true
             }

@@ -4,6 +4,8 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { createClient } from "@/lib/supabase/client"
+import { forgetAll } from "@/lib/device-copies"
+import { clearSessionCookies } from "@/lib/end-session"
 import { markMyPasswordSet } from "@/lib/password-mark"
 import { Button } from "@/components/ui/button"
 import { ACTION_BUTTON_FULL } from "@/lib/action-button"
@@ -115,6 +117,9 @@ export default function UpdatePasswordPage() {
         } catch {
             // 握りつぶしてよい（完了画面は出す）
         }
+        // ★サーバーに届かなくても、この端末のログインの印は消す。画面の写しと保存済みの控えも残さない
+        clearSessionCookies()
+        await forgetAll()
         setLoading(false)
         setDone(true)
     }

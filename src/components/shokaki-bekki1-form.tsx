@@ -4,7 +4,8 @@ import { isBekkiHeadingLabel } from "@/lib/bekki-heading-row"
 import { BekkiHeadingCard, BekkiHeadingTableRow } from "@/components/bekki-heading-row"
 import { bekkiPeriodDefault } from "@/lib/bekki-period"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { loadDraftLocal, saveDraftLocal } from "@/lib/local-draft"
+import { useFormDraft } from "@/hooks/use-form-draft"
+import { NOT_SAVED_ANYWHERE, savedOnDeviceText } from "@/lib/draft-messages"
 import { WRAP_CLS, bindLabelBreaks } from "@/components/row-label"
 import { Button } from "@/components/ui/button"
 import { DOWNLOAD_BUTTON, PREVIEW_BUTTON, SAVE_BUTTON } from "@/lib/action-button"
@@ -18,7 +19,6 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { CheckCheck, Eye, FileDown, Loader2, Save } from "lucide-react"
-import { supabase } from "@/lib/supabase"
 import { toDateInputValue, formatJstDateTime } from "@/lib/date-utils"
 import {
     normalizeBekkiInspectorNameForPayload,
@@ -313,52 +313,31 @@ export default function ShokakiBekki1Form({
         summaryRows,
     ])
 
-    const persistDraft = useCallback(async (clearMessage = true) => {
+    // ★保存の順番（端末 → サーバー）と、控えの決まりは src/hooks/use-form-draft.ts
+    const { save, findNewer } = useFormDraft({ dbTable: "inspection_shokaki_bekki1", itiranId, soukatsuId, propertyId, payload, savedPayload, savedUpdatedAt })
+
+    /** @returns 残せた場所（server・device・none）。残せなければ false。byUser … 本人がボタンを押した（自動保存と区別する） */
+    const persistDraft = useCallback(async (clearMessage = true, byUser = clearMessage) => {
         setError(null)
         if (clearMessage) {
             setSaveMessage(null)
         }
 
-        // オフライン耐性: 入力を常にローカル(IndexedDB)へ保存（base/他22様式と同等）
-        try {
-            await saveDraftLocal(`inspection_shokaki_bekki1:${itiranId}`, {
-                soukatsu_id: soukatsuId,
-                itiran_id: itiranId,
-                property_id: propertyId ?? null,
-                payload,
-            })
-        } catch {
-            // IndexedDB 失敗は致命的でない
-        }
-
-        // オフライン時はローカル保存で完了（Supabase 送信はスキップ）
-        if (!navigator.onLine) {
-            setSaveMessage(`ローカル保存済み (オフライン): ${formatJstDateTime(new Date())}`)
-            return true
-        }
-
-        const { error: saveError } = await supabase
-            .from("inspection_shokaki_bekki1")
-            .upsert({
-                soukatsu_id: soukatsuId,
-                itiran_id: itiranId,
-                property_id: propertyId ?? null,
-                payload,
-                updated_at: new Date().toISOString(),
-            }, { onConflict: "itiran_id" })
-
-        if (saveError) {
-            if (saveError.message.includes("inspection_shokaki_bekki1")) {
+        const result = await save({ byUser })
+        if (result.where === "failed") {
+            if (!result.error) {
+                setError(NOT_SAVED_ANYWHERE)
+            } else if (result.error.message.includes("inspection_shokaki_bekki1")) {
                 setError("保存テーブルが未作成です。SQLマイグレーションを適用してください。")
             } else {
-                setError(`保存に失敗しました: ${saveError.message}`)
+                setError(`保存に失敗しました: ${result.error.message}`)
             }
             return false
         }
-
-        setSaveMessage(`保存しました: ${formatJstDateTime(new Date())}`)
-        return true
-    }, [itiranId, payload, propertyId, soukatsuId])
+        if (result.where === "device") setSaveMessage(savedOnDeviceText())
+        if (result.where === "server") setSaveMessage(`保存しました: ${formatJstDateTime(new Date())}`)
+        return result.where
+    }, [save])
 
     const handleSave = useCallback(async () => {
         setSaving(true)
@@ -429,7 +408,7 @@ export default function ShokakiBekki1Form({
                 setError(gate)
                 return
             }
-            const saved = await persistDraft(false)
+            const saved = await persistDraft(false, true)
             if (!saved) return
 
             const blob = await generatePdfBlob()
@@ -461,18 +440,16 @@ export default function ShokakiBekki1Form({
     // 自動保存: 入力が止まって 5 秒後と、別のアプリに切り替えた瞬間（src/hooks/use-auto-save.ts）
     useAutoSave(payload, () => persistDraftRef.current(false), () => setSaveMessage(`自動保存済み: ${formatJstDateTime(new Date())}`))
 
-    // オフライン下書きの復元: ローカルがサーバー保存より新しければ復元（base と同優先ルール）。
+    // 控えの復元: 画面が読んだ保存より新しい控えがあれば戻す（src/hooks/use-form-draft.ts の findNewer）。
     // 完了後に restoreReadyRef を立て、以降の自動保存を許可する。
     useEffect(() => {
         let cancelled = false
-        loadDraftLocal(`inspection_shokaki_bekki1:${itiranId}`).then((draft) => {
+        findNewer().then((draft) => {
             if (cancelled) return
             try {
                 if (!draft) return
-                const serverAt = savedUpdatedAt ?? ""
-                if (serverAt && draft.savedAt <= serverAt) return
-                const p = (draft.payload as { payload?: Partial<ShokakiBekki1Payload> } | null)?.payload
-                if (!p || typeof p !== "object") return
+                const p = draft.payload
+                setJudgmentsDefaulted(isJudgmentsDefaulted(p))
                 setFormName(coerceString(p.form_name, initial.building_name ?? ""))
                 setFireManager(coerceString(p.fire_manager, initial.fire_manager_name ?? ""))
                 setWitness(normalizeBekkiWitnessForState(coerceString(p.witness)))
@@ -488,7 +465,7 @@ export default function ShokakiBekki1Form({
                 setPage1Rows(hydrateRows(PAGE1_ITEMS.length, p.page1_rows))
                 setPage2Rows(hydrateRows(PAGE2_ITEMS.length, p.page2_rows))
                 setSummaryRows(hydrateSummaryRows(6, p.summary_rows))
-                setSaveMessage("オフラインの下書きを復元しました")
+                setSaveMessage(draft.unsent ? "オフラインの下書きを復元しました" : `最終保存: ${formatSavedAt(draft.savedAt)}`)
             } finally {
                 if (!cancelled) restoreReadyRef.current = true
             }

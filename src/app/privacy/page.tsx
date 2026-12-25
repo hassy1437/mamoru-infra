@@ -25,7 +25,7 @@ export default function PrivacyPage() {
                 <div className="prose prose-slate max-w-none space-y-6 text-sm leading-relaxed text-slate-700">
                     {/* ★ロボットよけ（Cloudflare Turnstile・M-B1）を足した日（本番に出たのは 2026-12-02 の朝。書いたのは 12-01。その前は 2026-11-11＝地図・見取り図）。
                         次に中身を変えたら、この日付も変える */}
-                    <p>最終更新日: 2026年12月2日</p>
+                    <p>最終更新日: 2026年12月25日</p>
 
                     <section className="space-y-3">
                         <h2 className="text-lg font-bold text-slate-900">1. 収集する情報</h2>
@@ -62,7 +62,14 @@ export default function PrivacyPage() {
 
                     <section className="space-y-3">
                         <h2 className="text-lg font-bold text-slate-900">5. ローカルデータ</h2>
-                        <p>オフライン利用時のデータはブラウザのIndexedDBに保存されます。このデータは端末上にのみ存在し、サーバーには自動送信されません。</p>
+                        {/* ★2026-12-25（写しと控えの決まり: public/sw.js・src/lib/draft-rules.ts・src/components/logout-flow.tsx）。動きを変えたら、ここも直す */}
+                        <p>電波の無い場所でも使えるように、次のデータを、お使いの端末のブラウザに保存します。</p>
+                        <ul className="list-disc pl-6 space-y-1">
+                            <li>ログイン後に開いた画面の写し（建物名・住所・点検者名などを含みます）。ログアウトしたとき、ログインの期限が切れてログインの画面が開いたとき、別の方がログインしたときに消します。開いてから 24 時間を過ぎた写しは表示せず、次に本サービスを開いたときに消します。</li>
+                            <li>点検票に入力した内容の控え。サーバーに保存できたものは、画面の写しと同じように消します（期限は、保存してから 24 時間です）。まだ保存できていないものは、入力を失わないように端末に残します（一部の点検票を除きます）。</li>
+                            <li>点検票の「点検写真」に入れた写真とメモ。サーバーには送らず、お使いの端末にだけ保存します。本サービスが自動で消すことはありませんが、ブラウザの設定や動きによって消えることがあります。</li>
+                        </ul>
+                        <p>まだ保存できていない入力や写真が端末に残っているときは、ログアウトのときに、消すかどうかを選べます。</p>
                         <p>電波の無い場所で付けた見取り図の印は、送るまでの間だけブラウザ（localStorage）に保存し、通信できるようになったら送って消します。</p>
                     </section>
 

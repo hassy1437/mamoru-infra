@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
+import { PAGE_OWNER_HEADER } from '@/lib/page-owner'
 import { isPdfApiPath, PDF_API_NOT_CONFIGURED_BODY, PDF_API_UNAUTHORIZED_BODY } from '@/lib/pdf-api-guard'
 
 export async function updateSession(request: NextRequest) {
@@ -67,6 +68,9 @@ export async function updateSession(request: NextRequest) {
             url.pathname = '/tool'
             return NextResponse.redirect(url)
         }
+
+        // ★だれの画面か（本人の ID）。端末に残す写しを利用者ごとに分けるのに使う（public/sw.js）
+        if (user) supabaseResponse.headers.set(PAGE_OWNER_HEADER, user.id)
     } catch {
         // Auth check failed — allow request through without redirecting
         // ★ただし PDF 生成の口は通さない（fail-closed）

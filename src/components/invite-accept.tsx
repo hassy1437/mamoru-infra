@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Loader2, LogOut, UserCheck } from "lucide-react"
 
+import { useLogoutFlow } from "@/components/logout-flow"
 import { Button } from "@/components/ui/button"
 import { ACTION_BUTTON_FULL } from "@/lib/action-button"
 import { ROLE_LABEL, companyErrorText, type CompanyRole } from "@/lib/company"
@@ -20,27 +21,22 @@ type Props = {
 /** 招待を受ける画面のボタン（参加する／別のメールアドレスでログインし直す） */
 export default function InviteAccept({ token, canAccept, showLogout, role }: Props) {
     const router = useRouter()
-    const [busy, setBusy] = useState(false)
+    // ★ログアウトのボタン（logout-button）と同じ流れ。ログインし直したら、この招待の画面に戻る
+    const logout = useLogoutFlow(`/login?redirectTo=${encodeURIComponent(`/invite/${token}`)}`)
+    const [accepting, setAccepting] = useState(false)
+    const busy = accepting || logout.busy
     const [error, setError] = useState<string | null>(null)
 
     async function accept() {
-        setBusy(true)
+        setAccepting(true)
         setError(null)
         const { error: e } = await createClient().rpc("company_invitation_accept", { p_token: token })
         if (e) {
             setError(companyErrorText(e))
-            setBusy(false)
+            setAccepting(false)
             return
         }
         router.push("/company")
-        router.refresh()
-    }
-
-    async function logoutAndRetry() {
-        setBusy(true)
-        // ★この端末だけ（logout-button と同じ）。ログインし直したら、この招待の画面に戻る
-        await createClient().auth.signOut({ scope: "local" })
-        router.push(`/login?redirectTo=${encodeURIComponent(`/invite/${token}`)}`)
         router.refresh()
     }
 
@@ -68,7 +64,7 @@ export default function InviteAccept({ token, canAccept, showLogout, role }: Pro
                 <Button
                     type="button"
                     variant="outline"
-                    onClick={logoutAndRetry}
+                    onClick={logout.start}
                     disabled={busy}
                     aria-busy={busy}
                     className={ACTION_BUTTON_FULL}
@@ -77,6 +73,7 @@ export default function InviteAccept({ token, canAccept, showLogout, role }: Pro
                     ログアウトして、招待されたメールアドレスでログインする
                 </Button>
             )}
+            {logout.dialog}
             <Link href="/tool" className="inline-flex min-h-11 items-center text-sm text-brand-600 hover:underline">
                 点検アプリのトップへ
             </Link>

@@ -22,6 +22,8 @@ const SELF_TEST = process.argv.includes("--self-test")
 const OUT = path.join("tmp", SELF_TEST ? "bekki2-hose-row-selftest" : "bekki2-hose-row")
 const ROUTE = "src/app/api/generate-shokasen-bekki2-pdf/route.ts"
 const FORM = "src/components/shokasen-bekki2-form.tsx"
+// ★行を描くのは共通ベース（2026-12-26）
+const BASE = "src/components/bekki-result-form-base.tsx"
 const REAL = "tmp/pdf-realistic/bekki2_test.payload.json"
 const read = (f) => fs.readFileSync(f, "utf8")
 
@@ -70,15 +72,23 @@ async function routeProblems(routePath) {
     return problems
 }
 
-function wiring(route, form) {
+function wiring(route, form, base) {
     const problems = []
     const routeRows = route.match(/for \(const hi of \[(\d+), (\d+)\]\)/)
-    const formRows = form.match(/const HOSE_ROW_INDEXES = \[(\d+), (\d+)\] as const/)
+    const section = form.match(/\{ key: "page3_rows",[^\n]*\}/)?.[0] ?? ""
+    const formRows = section.match(/hoseRowIndexes: \[(\d+), (\d+)\]/)
     if (!routeRows || !formRows || routeRows[1] !== formRows[1] || routeRows[2] !== formRows[2]) problems.push(`ホースの行の番号が画面とルートで違う（画面 ${formRows?.slice(1).join("・")}・ルート ${routeRows?.slice(1).join("・")}）`)
-    if (!/choiceRowsOf\("\/api\/generate-shokasen-bekki2-pdf", "page3_rows"\), HOSE_ROW_INDEXES\)\}/.test(form)) problems.push(`${FORM}: （その3）の表にホースの行を渡していない`)
-    if ((form.match(/\{hoseRowIndexes\?\.includes\(idx\) \? \(/g) ?? []).length < 2) problems.push(`${FORM}: 表（机・スマホ）の両方でホースの行に 3 つの欄を出していない`)
-    if ((form.match(/updateRowField\(setter, idx, "hose_count", e\.target\.value\)/g) ?? []).length < 2 || (form.match(/updateRowField\(setter, idx, "nozzle_dia", e\.target\.value\)/g) ?? []).length < 2) problems.push(`${FORM}: 本数・口径の欄が無い`)
-    if (!/HOSE_ROW_INDEXES as readonly number\[\]\)\.includes\(i\) \? splitLegacyHoseRow\(row\)/.test(form)) problems.push(`${FORM}: 以前の "/" 区切りを読むときに 3 つへ分けていない（長さの欄に 20/2/19 と出る）`)
+    if (!/\blegacyHoseText: true\b/.test(section)) problems.push(`${FORM}: 以前の "/" 区切りの保存があると伝えていない（長さの欄に 20/2/19 と出る）`)
+    // 机: 長さ・本数・口径の 3 つの欄
+    for (const [key, name] of [["content", "ホースの長さ(m)"], ["hose_count", "本数"], ["nozzle_dia", "ノズル径(mm)"]]) {
+        if (!base.includes(`{splitInput(section, idx, "${key}", \`\${label} ${name}\``)) problems.push(`${BASE}: 表（机）でホースの行に「${name}」の欄が無い`)
+    }
+    // スマホ: 同じ 3 つ
+    const phone = base.slice(base.indexOf("if (section.hoseRowIndexes?.includes(idx)) {")).split("\n")[1] ?? ""
+    for (const key of ["content", "hose_count", "nozzle_dia"]) if (!phone.includes(`field: "${key}"`)) problems.push(`${BASE}: スマホでホースの行に ${key} の欄が無い`)
+    if (!base.includes("section.legacyHoseText && section.hoseRowIndexes?.includes(i) ? splitLegacyHoseRow(row) : row")) problems.push(`${BASE}: 以前の "/" 区切りを読むときに 3 つへ分けていない（長さの欄に 20/2/19 と出る）`)
+    // 開くときと、端末の控えを戻すときの両方が、同じ読み方を通る
+    if ((base.match(/\breadRows\(/g) ?? []).length < 2) problems.push(`${BASE}: 開くときと控えを戻すときで、行の読み方が違う`)
     return problems
 }
 
@@ -88,7 +98,7 @@ if (!fs.existsSync(REAL)) {
 }
 
 if (SELF_TEST) {
-    const neg = [...await routeProblems(ROUTE), ...wiring(read(ROUTE), read(FORM))]
+    const neg = [...await routeProblems(ROUTE), ...wiring(read(ROUTE), read(FORM), read(BASE))]
     if (neg.length) {
         console.log("自己診断: 現状が既にNG（陰性対照が成立しない）")
         for (const p of neg) console.log("   ", p)
@@ -103,15 +113,18 @@ if (SELF_TEST) {
     fs.writeFileSync(mutRoute, src.replace(from, 'const parts = hContent.split("/")'), "utf8")
     if (!(await routeProblems(mutRoute)).some((p) => p.includes("同じに出ない"))) { console.log("自己診断: ルートが新しいキーを読まない → 検出できない"); process.exit(1) }
     console.log("  陽性対照: ルートが本数・口径の欄を読まない → 検出")
-    const form = read(FORM), route = read(ROUTE)
+    const form = read(FORM), route = read(ROUTE), base = read(BASE)
     const wireMutants = [
-        ["画面のホースの行をずらす", form.replace("const HOSE_ROW_INDEXES = [8, 9] as const", "const HOSE_ROW_INDEXES = [8, 10] as const"), route, "画面とルートで違う"],
-        ["（その3）にホースの行を渡さない", form.replace('"page3_rows"), HOSE_ROW_INDEXES)}', '"page3_rows"))}'), route, "ホースの行を渡していない"],
-        ["以前の \"/\" 区切りを分けない", form.replace("(HOSE_ROW_INDEXES as readonly number[]).includes(i) ? splitLegacyHoseRow(row) : row", "row"), route, "3 つへ分けていない"],
+        ["画面のホースの行をずらす", form.replace("hoseRowIndexes: [8, 9]", "hoseRowIndexes: [8, 10]"), base, "画面とルートで違う"],
+        ["（その3）にホースの行を渡さない", form.replace(", hoseRowIndexes: [8, 9], legacyHoseText: true", ""), base, "画面とルートで違う"],
+        ["以前の \"/\" 区切りがあると伝えない", form.replace(", legacyHoseText: true", ""), base, "以前の \"/\" 区切りの保存があると伝えていない"],
+        ["以前の \"/\" 区切りを分けない", form, base.replace("? splitLegacyHoseRow(row) : row", "? row : row"), "3 つへ分けていない"],
+        ["机で本数の欄を出さない", form, base.replace('{splitInput(section, idx, "hose_count"', '{gone(section, idx, "hose_count"'), "「本数」の欄が無い"],
+        ["スマホで口径の欄を出さない", form, base.replace(', { field: "nozzle_dia", name: "口径(mm)", inputMode: "decimal" }', ""), "スマホでホースの行に nozzle_dia"],
     ]
-    for (const [label, f, r, expect] of wireMutants) {
-        if (f === form && r === route) { console.log(`自己診断: 書き換えられない: ${label}`); process.exit(1) }
-        if (!wiring(r, f).some((p) => p.includes(expect))) { console.log(`自己診断: ${label} → 検出できない`); process.exit(1) }
+    for (const [label, f, b, expect] of wireMutants) {
+        if (f === form && b === base) { console.log(`自己診断: 書き換えられない: ${label}`); process.exit(1) }
+        if (!wiring(route, f, b).some((p) => p.includes(expect))) { console.log(`自己診断: ${label} → 検出できない`); process.exit(1) }
         console.log(`  陽性対照: ${label} → 検出`)
     }
     console.log("  陰性対照: \"/\" 区切りと 3 つの欄で同じ位置・同じ文字（2 行）・画面の配線")
@@ -119,7 +132,7 @@ if (SELF_TEST) {
     process.exit(0)
 }
 
-const problems = [...await routeProblems(ROUTE), ...wiring(read(ROUTE), read(FORM))]
+const problems = [...await routeProblems(ROUTE), ...wiring(read(ROUTE), read(FORM), read(BASE))]
 console.log("別記2 のホース・ノズルの行を検査: \"/\" 区切りと 3 つの欄の印字を突き合わせ・画面の配線")
 if (problems.length) {
     console.log("★NG:")

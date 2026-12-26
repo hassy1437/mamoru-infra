@@ -11,7 +11,7 @@
 #   check-warning-consumers.mjs と同じ考え方で、条件文を持つ様式の
 #   入力画面が BEKKI_ROW_NOTES に到達していることを検査する:
 #     ・共有ベース (bekki-result-form-base.tsx) を使う様式 … ベースが参照していること
-#     ・専用フォームの様式                                  … その画面自身が参照していること
+#       （2026-12-26 から、条件文のある様式は全部これ。条件文のある欄名を、その画面が渡していることも見る）
 #   ★様式の一覧は列挙せず、BEKKI_ROW_NOTES のキーから導く（条件文を足せば自動で対象になる）。
 #
 # 使い方: python scripts/check-row-notes.py [--self-test]
@@ -117,17 +117,14 @@ def main():
             renders_inline = bool(re.search(r"\blabels\.map\(", src))
             if not uses_base and not renders_inline:
                 continue  # 行を描かない画面（設定ファイル等）は対象外
-            if uses_base and base_ok:
+            # ★条件文のある様式は、全部この共有ベースが描く（2026-12-26 に専用フォームが無くなった）。
+            #   条件文を持つ欄名がその画面から渡っていないと、その欄の注記だけ静かに出ない
+            missing = [k for k in notes[api] if f'"{k}"' not in src]
+            if missing:
+                problems.append(f"{api}: {rel} に欄名 {missing} が渡っていない"
+                                "（その欄の条件文だけ画面に出ない）")
+            elif uses_base and base_ok:
                 reached = True
-            elif renders_inline and "BEKKI_ROW_NOTES" in src:
-                # ★参照しているだけでは足りない。条件文を持つ欄名がその画面に
-                #   渡っていないと、その欄の注記だけ静かに出ない。
-                missing = [k for k in notes[api] if f'"{k}"' not in src]
-                if missing:
-                    problems.append(f"{api}: {rel} に欄名 {missing} が渡っていない"
-                                    "（その欄の条件文だけ画面に出ない）")
-                else:
-                    reached = True
             else:
                 problems.append(f"{api}: {rel} が行を描いているのに BEKKI_ROW_NOTES に到達しない"
                                 "（データはあるが画面に出ない）")
@@ -151,10 +148,10 @@ def self_test():
     """★両方向。注記の描画を1つ外したら落ちること、戻したら緑になること。
     ソースを一時的に書き換えるので check-pdf-all では排他で走らせる。"""
     cases = [
-        ("src/components/inert-gas-bekki6-form.tsx",
-         'import { BEKKI_ROW_NOTES } from "@/lib/bekki-row-notes"', "専用フォーム(bekki6)"),
         ("src/components/bekki-result-form-base.tsx",
-         'import { BEKKI_ROW_NOTES } from "@/lib/bekki-row-notes"', "共有ベース"),
+         'import { BEKKI_ROW_NOTES } from "@/lib/bekki-row-notes"', "共有ベースの参照"),
+        ("src/components/inert-gas-bekki6-form.tsx",
+         '{ key: "page1_rows"', "様式(bekki6)の欄名"),
     ]
     if main() != 0:
         print("★NG: 現状で緑にならない（陰性方向）")
@@ -174,9 +171,9 @@ def self_test():
         finally:
             io.open(path, "w", encoding="utf-8", newline="").write(original)
         if rc == 0:
-            fails.append(f"{label}: 注記の参照を消しても落ちない")
+            fails.append(f"{label}: 消しても落ちない")
         else:
-            print(f"  陽性方向: {label} の参照を消すと落ちる OK")
+            print(f"  陽性方向: {label}を消すと落ちる OK")
     for f in fails:
         print("★NG:", f)
     if fails:

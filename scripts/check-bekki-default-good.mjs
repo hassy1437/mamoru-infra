@@ -5,7 +5,7 @@
 //     「この様式の空欄をすべて良にする」と同じ処理を 1 回だけ自動でかけるようにした。
 //   ・★見ていない行が「良」のまま消防署への報告書に出るおそれがあるので、初期値を入れた様式に印
 //     （payload.judgments_defaulted）を付け、「確かめました」を押すまで出力前の確認に出す（止めない）。
-//   ・様式は 23（共通ベース 15 様式＋専用フォーム 8 本）。1 本でも配線が切れると、その様式だけ黙って
+//   ・様式は 23（共通ベース 22 様式＋消火器）。1 本でも配線が切れると、その様式だけ黙って
 //     ①初期値が入らない ②印が保存されず「初期値のまま」が知らされない ③確かめても印が消えない、になる。
 //   ・★既に保存してある様式（今までの入力・前回の複製）に入れ直すと、入力済みの空欄（していない点検）に○が付く。
 //     「新しい様式だけ」（savedPayload が無い）を見張る。
@@ -109,7 +109,7 @@ const BASE_WIRES = [
 function wiring(src) {
     const problems = []
     for (const [label, re] of BASE_WIRES) if (!re.test(src.base)) problems.push(`共通ベース: ${label} が無い`)
-    // ★共通ベース（15 様式）と消火器は「確かめました」が表の最後の箱にある。印（brief）が消えると、上の守りがまるごと外れる
+    // ★共通ベース（22 様式）と消火器は「確かめました」が表の最後の箱にある。印（brief）が消えると、上の守りがまるごと外れる
     if (!BRIEF.test(src.base)) problems.push("共通ベース: 案内を短くした形（brief）でない")
     for (const [name, s] of [["共通ベース", src.base], ...src.custom]) {
         if (BRIEF.test(s)) for (const [label, re] of BRIEF_WIRES) if (!re.test(s)) problems.push(`${name}: 案内を短くしたのに、${label} が無い`)
@@ -120,8 +120,8 @@ function wiring(src) {
     for (const [name, s] of [["共通ベース", src.base], ...src.custom]) {
         for (const [label, re] of FORM_WIRES) if (!re.test(s)) problems.push(`${name}: ${label} が無い`)
     }
-    if (src.custom.length !== 8) problems.push(`専用フォームが ${src.custom.length} 本（8 本のはず）`)
-    if (src.baseUsers !== 15) problems.push(`共通ベースを使う様式が ${src.baseUsers}（15 のはず）`)
+    if (src.custom.length !== 1) problems.push(`専用フォームが ${src.custom.length} 本（消火器の 1 本のはず）`)
+    if (src.baseUsers !== 22) problems.push(`共通ベースを使う様式が ${src.baseUsers}（22 のはず）`)
 
     // ボタンの部品: 1 回だけ・確かめの窓を出さない・入れたら印を立てる
     const b = src.button
@@ -159,11 +159,11 @@ if (SELF_TEST) {
         console.log("  陽性対照: 文字の \"true\" を印と読む → 検出")
     }
     // 配線
-    const halogen = "src/components/halogen-bekki7-form.tsx"
     const SHOKAKI = "src/components/shokaki-bekki1-form.tsx"
     const mut = [
-        ["専用フォーム（別記7）が保存した様式にも入れる", "custom", "                fresh={savedPayload == null}\n", "                fresh={true}\n", `${halogen}: 新しい様式だけ が無い`],
-        ["専用フォーム（別記7）が印を保存しない", "custom", "        judgments_defaulted: judgmentsDefaulted,\n", "", `${halogen}: 印を保存する が無い`],
+        ["消火器が保存した様式にも入れる", SHOKAKI, "                fresh={savedPayload == null}\n", "                fresh={true}\n", `${SHOKAKI}: 新しい様式だけ が無い`],
+        ["共通ベースが保存した様式にも入れる", "base", "                fresh={savedPayload == null}\n", "                fresh={true}\n", "共通ベース: 新しい様式だけ が無い"],
+        ["消火器が印を保存しない", SHOKAKI, "        judgments_defaulted: judgmentsDefaulted,\n", "", `${SHOKAKI}: 印を保存する が無い`],
         ["共通ベースが確かめを受けない", "base", "                onDefaultedChange={setJudgmentsDefaulted}\n", "", "共通ベース: 確かめを受ける が無い"],
         ["共通ベースに、確かめの箱が無い", "base", "            <BekkiConfirmBox\n", "            <Gone\n", "共通ベース: 案内を短くしたのに、「確かめました」の箱を置く"],
         ["共通ベースが、空欄に戻しても確かめ済みのまま", "base", `value === "" && confirmation === "done"`, "false", "共通ベース: 案内を短くしたのに、空欄に戻したら"],
@@ -182,11 +182,10 @@ if (SELF_TEST) {
     ]
     for (const [label, where, from, to, expect] of mut) {
         let mutated
-        if (where === "custom" || where === SHOKAKI) {
-            const target = where === SHOKAKI ? SHOKAKI : halogen
-            const s = sources.custom.find(([n]) => n === target)?.[1]
+        if (where === SHOKAKI) {
+            const s = sources.custom.find(([n]) => n === SHOKAKI)?.[1]
             if (!s || !s.includes(from)) { console.log(`自己診断: 注入先が無い（${label}）`); process.exit(1) }
-            mutated = { ...sources, custom: sources.custom.map(([n, x]) => [n, n === target ? x.replace(from, to) : x]) }
+            mutated = { ...sources, custom: sources.custom.map(([n, x]) => [n, n === SHOKAKI ? x.replace(from, to) : x]) }
         } else {
             if (!sources[where].includes(from)) { console.log(`自己診断: 注入先が無い（${label}）`); process.exit(1) }
             mutated = { ...sources, [where]: sources[where].replace(from, to) }

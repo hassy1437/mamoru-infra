@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { countJudgments, kikiOnlySogo } from "@/lib/bekki-bulk-good"
@@ -82,14 +82,12 @@ describe("時刻だけの表示", () => {
     })
 })
 
-describe("消火器と共通ベースの 15 様式が新しい形（専用フォームの 7 様式は今までどおり）", () => {
+describe("23 様式すべてが新しい形（消火器と、ほかの 22 様式の共通ベース）", () => {
     const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8")
-    it("「行をさがす」を渡さない様式は「表へ移動」のまま", () => {
-        const bar = read("src/components/form-action-bar.tsx")
-        expect(bar).toMatch(/\{finder \? <RowFinderButton /)
-        expect(bar).toContain('aria-label="表へ移動"')
+    it("下の帯に「行をさがす」を渡す・ほかに帯を使う点検票は無い", () => {
         for (const f of ["shokaki-bekki1-form", "bekki-result-form-base"]) expect(read(`src/components/${f}.tsx`), f).toMatch(/<FormActionBar [^\n]*finder=\{finder\}/)
-        const old = ["shokasen-bekki2", "sprinkler-bekki3", "water-spray-bekki4", "foam-bekki5", "inert-gas-bekki6", "halogen-bekki7", "powder-bekki8"]
-        for (const f of old) expect(read(`src/components/${f}-form.tsx`), f).not.toContain("finder=")
+        const others = readdirSync(join(process.cwd(), "src/components")).filter((f) => /bekki.*-form\.tsx$/.test(f) && f !== "shokaki-bekki1-form.tsx")
+        expect(others).toHaveLength(22)
+        for (const f of others) expect(read(`src/components/${f}`), f).not.toContain("<FormActionBar")
     })
 })

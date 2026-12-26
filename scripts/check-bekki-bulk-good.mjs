@@ -5,7 +5,7 @@
 //     ○は正常な見た目なので、PDF の検査では出ない種類
 //   ・総合点検の行は行ラベルだけでは分からない様式がある（別記2 その3 の 29〜31 行目・別記3 その4/その5・
 //     別記7/8 その4・別記12 その2・別記14 その3）。lib の SOGO_FROM_INDEX で補っている ＝ 行が増減すると黙ってずれる
-//   ・ボタンは 23 様式に 1 つずつ（共通ベース 15 様式＋専用フォーム 8 本）。1 本でも配線が切れると、その様式だけ黙って無い
+//   ・ボタンは 23 様式に 1 つずつ（共通ベース 22 様式＋消火器）。1 本でも配線が切れると、その様式だけ黙って無い
 //
 // ■ 検査すること（★関数を実際に動かす）
 //   1. 点検種別の読み方: 「機器点検」だけが機器点検だけ（「機器・総合」「総合点検」・空欄は違う。PDF の○と同じ）
@@ -243,7 +243,7 @@ function wiring({ lib }, { forms, base, button }) {
         const c = head.indexOf("<Card")
         if (b < 0 || (c >= 0 && c < b)) problems.push(`${name}: 「この様式の空欄をすべて良にする」が様式の頭（最初のカードより前）に無い`)
     }
-    // 共通ベース（15 様式）
+    // 共通ベース（22 様式）
     // ★2026-12-26 から、案内・表ごとのボタン・最後の確かめが同じ表の束（judgmentSections）を使う
     if (!base.includes("const form = bekkiFormNameOfApiRoute(apiPath) ?? apiPath\n") || !base.includes("                form={form}\n")) problems.push("共通ベース: 様式名を apiPath から渡していない")
     // ★共通ベースは「機器」だけの様式で「機器点検」に固めた値（shownInspectionType）を渡す（2026-11-12・定期テスト 第7回 60）
@@ -325,11 +325,13 @@ if (SELF_TEST) {
         console.log("  陽性対照: 雛形の「総合点検」の見出しの頁と食い違う → 検出")
     }
     // 配線
-    const halogen = "src/components/halogen-bekki7-form.tsx"
+    const own = "src/components/shokaki-bekki1-form.tsx"
     const wmut = [
-        ["専用フォーム（別記7）が点検種別を渡さない", halogen, "                inspectionType={inspectionType}\n", "", `${halogen}: 点検種別を渡していない`],
-        ["専用フォーム（別記7）がその4 の表を渡さない", halogen, '                    { key: "page4_rows", labels: PAGE4_ITEMS, rows: page4Rows },\n', "", `${halogen}: その4 の表を渡していない`],
-        ["専用フォーム（別記7）からボタンが消える", halogen, "<BekkiBulkGoodButton", "<SomethingElse", `${halogen}: 「この様式の空欄をすべて良にする」が無い`],
+        ["専用フォーム（消火器）が様式名を渡さない", own, `form="別記様式第1"`, `form="別記様式第2"`, `${own}: 様式名「別記様式第1」を渡していない`],
+        ["共通ベースが点検種別を渡さない", BASE, "inspectionType={shownInspectionType}", "inspectionType={null}", "共通ベース: 点検種別を渡していない"],
+        ["専用フォーム（消火器）がその2 の表を渡さない", own, '{ key: "page2_rows", labels: PAGE2_ITEMS, rows: page2Rows }', "", `${own}: その2 の表を渡していない`],
+        ["包むだけのフォーム（別記7）の apiPath から様式名が引けない", "src/components/halogen-bekki7-form.tsx", 'apiPath="/api/generate-halogen-bekki7-pdf"', 'apiPath="/api/generate-halogen-pdf"', "src/components/halogen-bekki7-form.tsx: apiPath"],
+        ["専用フォーム（消火器）からボタンが消える", own, "<BekkiBulkGoodButton", "<SomethingElse", `${own}: 「この様式の空欄をすべて良にする」が無い`],
         ["共通ベースが畳んだ行を渡さない", BASE, ", hiddenRow: (label: string, idx: number) => s.hiddenRow?.(label, idx, extraFieldValues) ?? false", "", "共通ベース: 畳んだ行"],
         ["共通ベースの表ごとのボタンが、点検種別を見ない", BASE, "planBulkGood(form, shownInspectionType, judgmentSections.filter", "planBulkGood(form, null, judgmentSections.filter", "共通ベース: 表ごとのボタン"],
     ]

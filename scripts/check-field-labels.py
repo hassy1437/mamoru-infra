@@ -13,7 +13,7 @@
       {field.label} で動的に描かれるため固定文字列として照合できない。
   equipment_name … 様式別フォーム側にあり、共通フォームには無い。
 
-使い方: python scripts/check-field-labels.py
+使い方: python scripts/check-field-labels.py [--self-test]
 一致していれば FIELD_LABELS_OK を出力して exit 0。
 """
 from __future__ import annotations
@@ -43,6 +43,8 @@ FORM_TSX = sorted([ROOT / "src" / "components" / "bekki-result-form-base.tsx",
                    ROOT / "src" / "components" / "inspector-master-form.tsx",
                    ROOT / "src" / "components" / "license-editor.tsx",
                    ROOT / "src" / "components" / "measure-header-inputs.tsx",
+                   # ★2026-12-26: 容器ごとの点検結果（別記6・7・8 の その5）の表
+                   ROOT / "src" / "components" / "cylinder-table.tsx",
                    ROOT / "src" / "lib" / "measure-headers.ts"]
                   + list((ROOT / "src" / "components").glob("*bekki*-form.tsx")))
 
@@ -79,18 +81,28 @@ EXEMPT = {"content", "bad_content", "action_content", "equipment_name", "notes",
           "equipment_row_name"}
 
 
-def main() -> int:
-    ts = LABELS_TS.read_text(encoding="utf-8")
+def check(change: dict[str, tuple[str, str]] | None = None) -> tuple[list[str], dict[str, str]] | None:
+    """不一致の一覧と対応表を返す（対応表を読めなければ None）。change は自己診断用: {ファイル名: (前, 後)} を読んだ中身にだけ当てる。"""
+    def read(path: Path) -> str:
+        src = path.read_text(encoding="utf-8")
+        if change and path.name in change:
+            before, after = change[path.name]
+            if before not in src:
+                raise SystemExit(f"自己診断: 書き換える所が無い: {path.name}: {before}")
+            src = src.replace(before, after)
+        return src
+
+    ts = read(LABELS_TS)
     block = re.search(r"FIELD_LABELS: Record<string, string> = \{(.*?)\n\}", ts, re.S)
     if not block:
         print("FIELD_LABELS を読み取れない")
-        return 2
+        return None
     labels = dict(re.findall(r'(\w+):\s*"([^"]+)"', block.group(1)))
 
     form_labels: set[str] = set()
     payload_keys: set[str] = set()
     for f in FORM_TSX:
-        form = f.read_text(encoding="utf-8")
+        form = read(f)
         # ★属性つきの <Label htmlFor="..."> も拾う。属性なしだけを見ていたため
         #   property-form.tsx のラベルが1つも拾えず「画面に無い」と誤判定した。
         form_labels |= {t.strip() for t in re.findall(r"<Label[^>]*>([^<{]+)</Label>", form)}
@@ -104,13 +116,27 @@ def main() -> int:
         # 設定の一覧（{ key: "body_maker", label: … }）と、行の欄の更新（updateRowField(…, "content_tsuro", e.target.value)）
         payload_keys |= set(re.findall(r'\bkey:\s*"(\w+)"', form))
         payload_keys |= set(re.findall(r'"(\w+)",\s*e\.target\.value', form))
+        # ★2026-12-26: 1 行に 2〜3 個の欄がある行（ホース・ポンプ性能）は splitInput(section, idx, "キー", 読み上げの名前, "表記", …) で描く
+        for key, label in re.findall(r'\{splitInput\(section, idx, "(\w+)", `[^`]*`, "([^"]+)"', form):
+            payload_keys.add(key)
+            form_labels.add(label)
+        # スマホの欄の名前の一覧（{ field: "nozzle_dia", name: "口径(mm)" }）
+        for key, label in re.findall(r'\{ field: "(\w+)", name: "([^"]+)"', form):
+            payload_keys.add(key)
+            form_labels.add(label)
+
+    # ★容器の仕様（spec1〜）の名前は cylinder-table.ts が列の数だけ作る。列は様式のフォームの specs の並び
+    if "`spec${i + 1}`" in read(ROOT / "src" / "lib" / "cylinder-table.ts"):
+        counts = [len(re.findall(r"\{ label:", m)) for f in FORM_TSX
+                  for m in re.findall(r"\n    specs: \[\n(.*?)\n    \],", read(f), re.S)]
+        payload_keys |= {f"spec{n + 1}" for n in range(max(counts, default=0))}
 
     problems: list[str] = []
     # ★様式ごとの表記（FORM_FIELD_LABELS）も、表記が画面にあるかを見る（キーは様式ごとに違うので見ない）
     form_block = re.search(r"FORM_FIELD_LABELS: Record<string, Record<string, string>> = \{(.*?)\n\}", ts, re.S)
     if not form_block:
         print("FORM_FIELD_LABELS を読み取れない")
-        return 2
+        return None
     for key, label in re.findall(r'(\w+):\s*"([^"]+)"', form_block.group(1)):
         if label not in form_labels:
             problems.append(f"FORM_FIELD_LABELS の {key}: 表記 {label!r} が入力画面に無い")
@@ -121,7 +147,45 @@ def main() -> int:
             problems.append(f"{key}: payload のキーとして入力画面に見当たらない")
         if label not in form_labels:
             problems.append(f"{key}: 表記 {label!r} が入力画面の <Label> に無い（画面に無い）")
+    return problems, labels
 
+
+BASE, CYLINDER = "bekki-result-form-base.tsx", "cylinder-table.tsx"
+BREAKS = (
+    ("数字が 2〜3 個の行の欄（口径）の表記を、パソコンとスマホの両方で変える", {BASE: ("口径", "太さ")}, "nozzle_dia"),
+    ("本数の欄の表記を変える", {BASE: ('"本数"', '"何本"')}, "hose_count"),
+    ("容器番号の表記を変える", {CYLINDER: ("容器番号", "ボンベの番号")}, "cylinder_no"),
+    ("容器の仕様の名前（spec1〜）を作らなくなる", {"cylinder-table.ts": ("`spec${i + 1}`", "`shiyou${i + 1}`")}, "spec1"),
+    ("対応表の表記だけを変える", {"pdf-fit-report.ts": ('nozzle_dia: "', 'nozzle_dia: "旧')}, "nozzle_dia"),
+)
+
+
+def self_test() -> int:
+    """画面の表記・キーを 1 つずつ変えて、その項目の名前で落ちることを確かめる。"""
+    base = check()
+    if base is None or base[0]:
+        print("自己診断: 現状が既に NG（陰性対照が成立しない）")
+        return 1
+    bad = 0
+    for title, change, key in BREAKS:
+        found = check(change)
+        ok = found is not None and any(p.startswith(f"{key}:") or f" の {key}:" in p for p in found[0])
+        print(f"  陽性対照: {title} → {'検出' if ok else '★検出できない'}")
+        bad += not ok
+    print(f"  陰性対照: 今の画面と対応表（{len(base[1])} 項目）は一致する")
+    if bad:
+        return 1
+    print("SELF_TEST_OK")
+    return 0
+
+
+def main() -> int:
+    if "--self-test" in sys.argv:
+        return self_test()
+    result = check()
+    if result is None:
+        return 2
+    problems, labels = result
     print(f"対応表 {len(labels)} 項目 / 除外 {len(EXEMPT)} 項目 / 検査 {len(labels) - len(EXEMPT & set(labels))} 項目"
           f" / 走査フォーム {len(FORM_TSX)} 件")
     if problems:

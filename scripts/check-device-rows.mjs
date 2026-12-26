@@ -32,8 +32,10 @@ const PY = process.platform === "win32" ? "python" : "python3"
 const OUT = path.join(ROOT, "tmp", SELF_TEST ? "device-rows-selftest" : "device-rows")
 const JOB_DIRS = ["tmp/pdf-test-bekki234", "tmp/pdf-test-bekki5678", "tmp/pdf-test-bekki9to12", "tmp/pdf-test-bekki13to22", "tmp/pdf-test-extra"]
 const STEMS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map((n) => `bekki${n}_test`)
-const STANDALONE_FORMS = ["shokaki-bekki1", "shokasen-bekki2", "sprinkler-bekki3", "water-spray-bekki4", "foam-bekki5", "inert-gas-bekki6", "halogen-bekki7", "powder-bekki8"]
-    .map((n) => `src/components/${n}-form.tsx`)
+/** 自前の画面を持つ様式（ほかは全部、共通の画面 BASE を通る。2026-12-26 に第2〜8 も移した） */
+const STANDALONE_FORMS = ["src/components/shokaki-bekki1-form.tsx"]
+const BASE_FORMS = fs.readdirSync(path.join(process.cwd(), "src/components"))
+    .filter((f) => /bekki\d.*-form\.tsx$/.test(f)).map((f) => `src/components/${f}`).filter((f) => !STANDALONE_FORMS.includes(f))
 const BASE = "src/components/bekki-result-form-base.tsx"
 const INPUTS = "src/components/device-table-inputs.tsx"
 const LIB = "src/lib/bekki-device-table.ts"
@@ -106,7 +108,10 @@ function wiring(files) {
         if (!/\n\s*device_table: deviceTableRows,\n/.test(src)) problems.push(`${f}: 測定機器の表を保存していない`)
         if (/setDevice1|device1\.name/.test(src)) problems.push(`${f}: まだ「測定機器 1・2」の 2 台で入れている`)
     }
+    if (BASE_FORMS.length !== 22) problems.push(`共通の画面を使う様式が ${BASE_FORMS.length} 本（22 本のはず）`)
+    for (const f of BASE_FORMS) if (!files[f].includes("<BekkiResultFormBase\n")) problems.push(`${f}: 共通の画面を使っていない（測定機器の表を見張れない）`)
     const base = files[BASE]
+    if (!base.includes("useState<DeviceTableRow[]>(() => resolveDeviceTable(saved, deviceTable))")) problems.push(`${BASE}: 保存から測定機器の表を読んでいない`)
     if (!/\n\s*deviceTable = "plain",\n/.test(base)) problems.push(`${BASE}: 測定機器の表の既定が plain でない（第9〜22 が 2 台のまま）`)
     if (!base.includes("<DeviceTableInputs kind={deviceTable} rows={deviceTableRows} onChange={updateDeviceTableRow} />")) problems.push(`${BASE}: 測定機器の入力が表でない`)
     if (!/\n\s*device_table: deviceTableRows,\n/.test(base)) problems.push(`${BASE}: 測定機器の表を保存していない`)
@@ -290,7 +295,7 @@ function overflowScript(pdfs) {
     return r.status === 0 && r.stdout.includes("OVERFLOW_NONE") ? [] : [`check-overflow.py が長い 6 台の PDF ではみ出しを見つけた:\n${r.stdout.slice(-1500)}`]
 }
 
-const files = Object.fromEntries([...STANDALONE_FORMS, BASE, INPUTS, ...STEMS.map(routeOf)].map((f) => [f, read(f)]))
+const files = Object.fromEntries([...STANDALONE_FORMS, ...BASE_FORMS, BASE, INPUTS, ...STEMS.map(routeOf)].map((f) => [f, read(f)]))
 
 async function judgeAll() {
     const problems = []
@@ -330,6 +335,8 @@ if (SELF_TEST) {
     const wMut = (file, from, to) => { const m = { ...files, [file]: files[file].replace(from, to) }; if (m[file] === files[file]) { console.log(`自己診断: 書き換えられない: ${file}`); process.exit(1) } return wiring(m) }
     expectHit(wMut(f17, "}, fonts.fit))", "}))"), "fonts.fit を渡していない", "ルートが fonts.fit を渡さない")
     expectHit(wMut(STANDALONE_FORMS[0], '<DeviceTableInputs kind="plain" rows={deviceTableRows} onChange={updateDeviceTableRow} />', "{null}"), "6 台の表でない", "第1 の画面が 6 台の入力を出さない")
+    expectHit(wMut("src/components/shokasen-bekki2-form.tsx", "<BekkiResultFormBase\n", "<OwnForm\n"), "共通の画面を使っていない", "第2 が共通の画面から外れる")
+    expectHit(wMut(BASE, "resolveDeviceTable(saved, deviceTable)", "[]"), "表を読んでいない", "共通の画面が保存から読まない")
     expectHit(wMut(BASE, 'deviceTable = "plain",', "deviceTable,"), "既定が plain でない", "共通の画面の既定を外す")
     expectHit(wMut(INPUTS, "Math.max(linesShown, lastFilledLine + 1)", "linesShown"), "入れてある行を隠しうる", "入れてある行を隠す")
     // ルート: ずらし幅を 0 にする（3 行とも 1 行目に重なる）・1 行飛ばす
@@ -353,7 +360,7 @@ if (SELF_TEST) {
         fs.writeFileSync(p, src17.replace("}, fonts.fit))", "}))"), "utf8")
         expectHit(await overflowBoth("bekki17_test", path.relative(ROOT, p)), "1 行目と同じ欄として畳まれた", "ルートが fonts.fit を渡さずに描く（422 の件数）")
     }
-    console.log("  陰性対照: lib・drawShiftedDown・配線（21 ルート・第1〜8・共通の画面）・21 様式の印の 6 台と長い 6 台・2/3 行目のあふれ")
+    console.log("  陰性対照: lib・drawShiftedDown・配線（21 ルート・第1・共通の画面と、それを使う 22 様式）・21 様式の印の 6 台と長い 6 台・2/3 行目のあふれ")
     console.log("SELF_TEST_OK")
     process.exit(0)
 }

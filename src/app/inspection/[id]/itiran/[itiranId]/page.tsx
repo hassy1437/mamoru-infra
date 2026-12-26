@@ -9,6 +9,7 @@ import { INSPECTION_STEPS } from "@/lib/inspection-steps"
 import Breadcrumb from "@/components/breadcrumb"
 import { ArrowRight, CheckCircle2, Circle, CircleDot, FileDown, LayoutGrid, Pencil } from "lucide-react"
 import { getEquipmentProgress } from "@/lib/inspection-progress"
+import UnsentForms from "@/components/unsent-forms"
 import WithdrawnMatchNotice from "@/components/withdrawn-match-notice"
 import { withdrawnAtOf } from "@/lib/match-withdrawn"
 
@@ -143,6 +144,9 @@ export default async function ItiranDetailPage({
                     </div>
                 )}
             </div>
+
+            {/* 圏外で書いて、まだ送れていない点検票（★あとから出るので、押す大きいボタンより下に置く） */}
+            <UnsentForms soukatsuId={id} itiranId={itiranId} />
 
             {/* 設備入力の進捗ダッシュボード */}
             {totalCount > 0 && (

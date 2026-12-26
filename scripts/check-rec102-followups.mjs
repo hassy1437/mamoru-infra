@@ -23,8 +23,8 @@ const ROOT = process.cwd()
 const SELF_TEST = process.argv.includes("--self-test")
 const OUT = path.join(ROOT, "tmp", SELF_TEST ? "rec102-selftest" : "rec102")
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8")
-const FORMS = ["bekki-result-form-base", "shokaki-bekki1-form", "shokasen-bekki2-form", "sprinkler-bekki3-form", "water-spray-bekki4-form",
-    "foam-bekki5-form", "inert-gas-bekki6-form", "halogen-bekki7-form", "powder-bekki8-form"].map((n) => `src/components/${n}.tsx`)
+// 共通ベース（22 様式）と消火器
+const FORMS = ["bekki-result-form-base", "shokaki-bekki1-form"].map((n) => `src/components/${n}.tsx`)
 const F = {
     layout: "src/app/layout.tsx", nav: "src/components/navigation-progress.tsx", css: "src/app/globals.css",
     hub: "src/app/inspection/[id]/itiran/[itiranId]/page.tsx", soukatsu: "src/app/inspection/[id]/page.tsx",
@@ -145,7 +145,7 @@ if (SELF_TEST) {
         ["読み込み中を外す", mut(F.layout, "<NavigationProgress />", "{null}"), "読み込み中"],
         ["画面が変わっても消さない", mut(F.nav, "setPendingFrom(null)\n    }", "\n    }"), "消えない"],
         ["別記ハブの下の CTA を外す", mut(F.hub, "いちばん下にも主の CTA", "（なし）"), "別記ハブのいちばん下"],
-        ["第3 の知らせを外す", mut(FORMS[3], "<InspectorSyncNotice\n", "<InspectorSyncNoticeX\n"), "知らせが無い"],
+        ["消火器の知らせを外す", mut(FORMS[1], "<InspectorSyncNotice\n", "<InspectorSyncNoticeX\n"), "知らせが無い"],
         ["総括表の点検実施責任者を空に戻す", mut(F.soukatsu, 'inspector_responsible: (itiranForName?.inspector1 as { name?: string } | null)?.name ?? ""', 'inspector_responsible: ""'), "点検実施責任者"],
         ["用途の「その他」を外す", mut(F.usage, "<option value={OTHER}>その他（一覧に無い用途を書く）</option>", ""), "その他"],
         ["範囲の外の階数を消す", mut(F.floor, "!options.includes(n)) options.push(n)", "!options.includes(n)) void n"), "範囲の外"],

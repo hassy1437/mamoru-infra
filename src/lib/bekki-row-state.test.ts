@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { EXPECTED_AUTO_TEST_ROW_COUNT, isRowActive } from "@/lib/auto-test-rows"
-import { hydrateRows } from "@/lib/bekki-row-state"
+import { hydrateRows, splitLegacyHoseRow } from "@/lib/bekki-row-state"
 
 /**
  * 「値は残して表示だけ畳む」を実測する（以前は scripts/check-bekki-row-state.ts。どこからも走っていなかった）。
@@ -83,4 +83,17 @@ describe("choiceRows / 注記の添字が動かない", () => {
 
 it("※行の数の宣言が 23", () => {
     expect(EXPECTED_AUTO_TEST_ROW_COUNT).toBe(23)
+})
+
+describe("ホース・ノズルの行の以前の保存「長さ/本数/口径」（別記2）", () => {
+    const row = (content: string, more = {}) => splitLegacyHoseRow({ ...hydrateRows(1)[0], content, ...more })
+    it("3 つの欄に分ける。足りない分は空", () => {
+        expect(row("20/2/19")).toMatchObject({ content: "20", hose_count: "2", nozzle_dia: "19" })
+        expect(row(" 20 / 2 ")).toMatchObject({ content: "20", hose_count: "2", nozzle_dia: "" })
+    })
+    it("新しい保存（欄が分かれている・区切りが無い）には触らない", () => {
+        expect(row("20", { hose_count: "2", nozzle_dia: "19" })).toMatchObject({ content: "20", hose_count: "2", nozzle_dia: "19" })
+        expect(row("20/25", { hose_count: "2" })).toMatchObject({ content: "20/25", hose_count: "2" })
+        expect(row("20")).toMatchObject({ content: "20", hose_count: "", nozzle_dia: "" })
+    })
 })

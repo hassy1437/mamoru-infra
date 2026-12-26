@@ -93,8 +93,9 @@ export function RowFinderSheet({ sheetRef, groups, title = "行をさがす", le
                         {group.title && <h3 className="pb-1.5 pt-2 text-[15px] font-bold text-slate-700">{group.title}</h3>}
                         {chunksOf(group.items).map((chunk, c) => (
                             <Fragment key={chunk.items[0].id}>
+                                {/* ★見出しは太く。細い字だと読み飛ばし、似た名前の別の行（2 か所ある「圧力スイッチ」など）を選んだ（2026-12-26 の模擬の人の試し） */}
                                 {chunk.path
-                                    ? <h4 className={`pb-1.5 text-[15px] leading-snug text-slate-700 ${WRAP_CLS} ${c > 0 ? "pt-4" : ""}`}>{bindLabelBreaks(chunk.path)}</h4>
+                                    ? <h4 className={`pb-1.5 text-base font-bold leading-snug text-slate-900 ${WRAP_CLS} ${c > 0 ? "pt-4" : ""}`}>{bindLabelBreaks(chunk.path)}</h4>
                                     : c > 0 && <div className="mb-3 mt-4 border-t border-slate-300" />}
                                 <div className="grid grid-cols-2 gap-2">
                                     {chunk.items.map((item) => (

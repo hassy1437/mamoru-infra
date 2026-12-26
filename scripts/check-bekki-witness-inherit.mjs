@@ -8,7 +8,7 @@
 // ■ 検査すること
 //   1. src/lib/bekki-witness.ts を実際に動かす（その設備の行・1 人だけのときの代わり・保存した値が優先）
 //   2. 配線: 23 様式の画面（page.tsx）が総括表の equipment_results を読んで立会者を渡す／
-//      立会者の欄を持つフォーム 9 本が初期値に使う／畳んだ基本情報の 1 行に立会者が出る
+//      立会者の欄を持つフォーム 2 本（共通ベースと消火器）が初期値に使う・ほかの 22 様式は共通ベースに props をそのまま渡す／畳んだ基本情報の 1 行に立会者が出る
 //
 // 使い方: node scripts/check-bekki-witness-inherit.mjs [--self-test]
 import fs from "fs"
@@ -67,10 +67,12 @@ function forms() {
     for (const f of fs.readdirSync(path.join(ROOT, "src/components"))) {
         if (!/bekki.*-form\.tsx$/.test(f) && f !== "bekki-result-form-base.tsx") continue
         const s = read(`src/components/${f}`)
-        if (/const \[witness, setWitness\]/.test(s)) out[`src/components/${f}`] = s
+        out[`src/components/${f}`] = s
     }
     return out
 }
+
+const ownsWitness = (s) => /const \[witness, setWitness\]/.test(s)
 
 function wiring(pageFiles, formFiles) {
     const problems = []
@@ -80,6 +82,11 @@ function wiring(pageFiles, formFiles) {
         if (!/witness: bekkiWitnessFromSoukatsu\(soukatsu\.equipment_results, CURRENT_STEP_ID\)/.test(s)) problems.push(`${f}: 立会者の初期値を渡していない`)
     }
     for (const [f, s] of Object.entries(formFiles)) {
+        // ★2026-12-26 から、消火器のほかは共通ベースに包むだけ。どちらでもないフォームは立会者を引き継げない
+        if (!ownsWitness(s)) {
+            if (!/<BekkiResultFormBase\s+\{\.\.\.props\}/.test(s)) problems.push(`${f}: 立会者の欄も、共通ベースへの props の受け渡しも無い`)
+            continue
+        }
         if (!/useState\(normalizeBekkiWitnessForState\(bekkiWitnessInitial\(saved\.witness, initial\.witness\)\)\)/.test(s)) problems.push(`${f}: 立会者の初期値に総括表の立会者を使っていない`)
     }
     const base = formFiles[BASE] ?? ""
@@ -91,7 +98,8 @@ function wiring(pageFiles, formFiles) {
 const lib = read(LIB)
 const pageFiles = pages()
 const formFiles = forms()
-const MIN_PAGES = 23, MIN_FORMS = 9
+// 23 様式のフォームと共通ベース
+const MIN_PAGES = 23, MIN_FORMS = 24
 
 if (SELF_TEST) {
     const neg = [...behaviour(await load(lib)), ...wiring(pageFiles, formFiles)]
@@ -112,11 +120,13 @@ if (SELF_TEST) {
         console.log(`  陽性対照: ${label} → 検出`)
     }
     const P = `${PAGES_DIR}/fire-water/page.tsx`
-    const F = "src/components/inert-gas-bekki6-form.tsx"
+    const F = "src/components/shokaki-bekki1-form.tsx"
+    const W = "src/components/inert-gas-bekki6-form.tsx"
     const wireMutants = [
         ["画面が equipment_results を読まない", { [P]: (s) => s.replace(", equipment_results\")", "\")") }, {}, "equipment_results を読んでいない"],
         ["画面が立会者を渡さない", { [P]: (s) => s.replace(/\n\s*witness: bekkiWitnessFromSoukatsu\(soukatsu\.equipment_results, CURRENT_STEP_ID\),/, "") }, {}, "立会者の初期値を渡していない"],
         ["フォームが保存の立会者だけを見る（直す前）", {}, { [F]: (s) => s.replace("bekkiWitnessInitial(saved.witness, initial.witness)", "coerceString(saved.witness)") }, "総括表の立会者を使っていない"],
+        ["包むだけのフォーム（別記6）が props を渡さない", {}, { [W]: (s) => s.replace("{...props}", "initial={props.initial}") }, "共通ベースへの props の受け渡しも無い"],
         ["畳んだ 1 行から立会者を外す", {}, { [BASE]: (s) => s.replace(', witness.trim() === "" && "立会者は未入力です"', "") }, "畳んだ基本情報の 1 行に立会者が出ていない"],
     ]
     for (const [label, pm, fm, expect] of wireMutants) {
@@ -133,7 +143,7 @@ if (SELF_TEST) {
 
 const problems = [...behaviour(await load(lib)), ...wiring(pageFiles, formFiles)]
 if (Object.keys(pageFiles).length < MIN_PAGES) problems.push(`点検票の画面が ${Object.keys(pageFiles).length} 本しか見つからない（${MIN_PAGES} 本のはず）`)
-if (Object.keys(formFiles).length < MIN_FORMS) problems.push(`立会者の欄を持つフォームが ${Object.keys(formFiles).length} 本しか見つからない（${MIN_FORMS} 本のはず）`)
+if (Object.keys(formFiles).length < MIN_FORMS) problems.push(`点検票のフォームが ${Object.keys(formFiles).length} 本しか見つからない（${MIN_FORMS} 本のはず）`)
 console.log(`立会者の引き継ぎを検査: 引き継ぎ 8 通り・画面 ${Object.keys(pageFiles).length} 本・フォーム ${Object.keys(formFiles).length} 本`)
 if (problems.length) {
     console.log("★NG:")

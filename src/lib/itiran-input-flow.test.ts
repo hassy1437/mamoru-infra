@@ -15,7 +15,7 @@ vi.mock("@/lib/merge-pdf-buffers", () => ({
 import { ALL_EQUIPMENT_TYPES } from "@/lib/equipment-config"
 import { buildMergedReport } from "@/lib/build-merged-report"
 import { PDF_MERGE_CONFIG } from "@/lib/pdf-merge-config"
-import { getItiranInputPageTitle, getNextItiranInputStep, getPrevItiranInputStep, selectedSteps, type ItiranInputStepId } from "@/lib/itiran-input-flow"
+import { buildItiranInputHref, getItiranInputPageTitle, getNextItiranInputStep, getPrevItiranInputStep, isItiranInputPath, selectedSteps, type ItiranInputStepId } from "@/lib/itiran-input-flow"
 
 /**
  * 点検票の入力の順（2026-11-08・定期テスト 23）。
@@ -53,4 +53,10 @@ describe("綴じる順（build-merged-report）と入力の順が同じ", () => 
         expect(fetched.slice(0, 3)).toEqual(["/api/generate-pdf", "/api/generate-soukatu-pdf", "/api/generate-itiran-pdf"])
         expect(fetched.slice(3)).toEqual(ALL.map((id) => PDF_MERGE_CONFIG[id].apiRoute))
     })
+})
+
+it("点検票を書く画面かを、URL で見分ける（圏外の帯に「この端末に残ります」と出してよい画面）", () => {
+    for (const id of ALL) expect(isItiranInputPath(buildItiranInputHref(id, "s1", "i1")), id).toBe(true)
+    for (const p of ["/inspection/s1", "/inspection/s1/itiran/i1", "/inspection/s1/itiran/i1/edit", "/inspection/s1/itiran/i1/output", "/inspection/new", "/tool", "/properties/p1/shokasen"])
+        expect(isItiranInputPath(p), p).toBe(false)
 })

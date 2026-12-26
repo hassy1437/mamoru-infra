@@ -121,12 +121,8 @@ function wiring(mod, formFiles) {
         const entry = Object.entries(formFiles).find(([f, s]) => f !== BASE && s.includes(`"${api}"`))
         if (!entry) { problems.push(`${api}: 入力画面のフォームが見つからない`); continue }
         const [f, s] = entry
-        if (s.includes("BekkiResultFormBase")) continue // 共有ベース（apiPath で自動）
-        if ((s.match(/choiceRows\?\.\[idx\] \? \(/g) ?? []).length < 2) problems.push(`${f}: 表（机・スマホ）の両方で選択肢の欄を出していない`)
-        if (/choiceRowsOf\(API_PATH, rowsKey\)/.test(s)) continue
-        for (const rk of Object.keys(mod.BEKKI_CHOICE_ROWS[api])) {
-            if (!s.includes(`choiceRowsOf("${api}", "${rk}")`)) problems.push(`${f}: ${rk} の表に選択肢を渡していない`)
-        }
+        // ★選択肢のある様式は、全部この共通ベースが apiPath から引いて出す（2026-12-26 に専用フォームが無くなった）
+        if (!s.includes("<BekkiResultFormBase") || !s.includes(`apiPath="${api}"`)) problems.push(`${f}: 共通ベースに apiPath を渡していない（選択肢の欄が出ない）`)
     }
     for (const [f, s] of Object.entries(formFiles)) {
         // ★共通ベースは changeInspectionType（入れて、見直す行ができたら確かめ済みを外す）を通す
@@ -136,8 +132,11 @@ function wiring(mod, formFiles) {
         if (/const \[inspectionType, setInspectionType\]/.test(s) && !input) problems.push(`${f}: 点検種別が選ぶ欄になっていない（文字の欄のまま）`)
     }
     for (const f of ["inert-gas-bekki6", "halogen-bekki7", "powder-bekki8"].map((n) => `src/components/${n}-form.tsx`)) {
-        if (!/row=\{EQUIPMENT_SYSTEM_CHOICES\}/.test(formFiles[f] ?? "")) problems.push(`${f}: 設備方式（全域・局所・移動）が選ぶ欄になっていない`)
+        if (!/\{ key: "equipment_system",[^\n]*type: "choice", choice: EQUIPMENT_SYSTEM_CHOICES\b/.test(formFiles[f] ?? "")) problems.push(`${f}: 設備方式（全域・局所・移動）が選ぶ欄になっていない`)
     }
+    // ★字数で区切らず、「選ぶ欄なら」の枝（次の「) : 」まで）の中に、選ぶ欄の部品があるかで見る
+    const choiceBranch = base.split('field.type === "choice" && field.choice ? (')[1]?.split(/\n\s*\) : /)[0] ?? ""
+    if (!/<BekkiChoiceCheckboxes\n\s*row=\{field\.choice\}/.test(choiceBranch)) problems.push(`${BASE}: 設備方式（全域・局所・移動）が選ぶ欄になっていない（選ぶ欄の設備情報を描いていない）`)
     return problems
 }
 
@@ -179,10 +178,12 @@ if (SELF_TEST) {
         ["1 つだけ選ぶ欄で前を外さない", { lib: (s) => s.replace("        if (row.single) current.clear()\n", "") }, "選び直すと前を外す"],
         ["「含む」でなく完全一致で見る（紙と食い違う）", { lib: (s) => s.replace("row.options.filter((o) => content.includes(o.value))", "row.options.filter((o) => content.split(/\\s+/).includes(o.value))") }, "一斉鳴動"],
         ["紙の○の語を変える（ルート側）", { route: [`${API}/generate-powder-bekki8-pdf/route.ts`, (s) => s.replace('{ label: "専用", cx: 258, cy: 438.95', '{ label: "専用型", cx: 258, cy: 438.95')] }, "が違う"],
-        ["第2 の（その3）に選択肢を渡さない", { form: ["src/components/shokasen-bekki2-form.tsx", (s) => s.replace('choiceRowsOf("/api/generate-shokasen-bekki2-pdf", "page3_rows"), HOSE_ROW_INDEXES)', "undefined, HOSE_ROW_INDEXES)")] }, "page3_rows の表に選択肢を渡していない"],
-        ["スマホの表で選択肢を出さない", { form: ["src/components/powder-bekki8-form.tsx", (s) => { const k = s.lastIndexOf("choiceRows?.[idx] ? ("); return s.slice(0, k) + "false ? (" + s.slice(k + "choiceRows?.[idx] ? (".length) }] }, "両方で選択肢の欄を出していない"],
+        ["第2 が共通ベースに apiPath を渡さない", { form: ["src/components/shokasen-bekki2-form.tsx", (s) => s.replace('apiPath="/api/generate-shokasen-bekki2-pdf"', 'apiPath={"/api/generate-shokasen-bekki2-pdf"}')] }, "共通ベースに apiPath を渡していない"],
+        ["共通ベースの表（机）で選択肢を出さない", { form: ["src/components/bekki-result-form-base.tsx", (s) => s.replace("renderChoiceCheckboxes(section, idx, choiceRowAt(section.key, idx)!, label)", "null")] }, "共有ベースが表"],
+        ["共通ベースが設備方式を文字の欄で描く", { form: ["src/components/bekki-result-form-base.tsx", (s) => s.replace('field.type === "choice" && field.choice ? (', "false ? (")] }, "選ぶ欄の設備情報を描いていない"],
         ["共通ベースのスマホで選択肢を出さない", { form: ["src/components/bekki-result-form-base.tsx", (s) => s.replace("{renderChoiceCheckboxes(section, idx, choice, label, true)}", "")] }, "共有ベースが表"],
-        ["設備方式を文字の欄に戻す", { form: ["src/components/halogen-bekki7-form.tsx", (s) => s.replace("row={EQUIPMENT_SYSTEM_CHOICES}", "row={undefined as never}")] }, "設備方式"],
+        ["共通ベースの選ぶ欄の枝から、選ぶ欄の部品を外す", { form: ["src/components/bekki-result-form-base.tsx", (s) => s.replace(/<BekkiChoiceCheckboxes\n(\s*)row=\{field\.choice\}/, "<Input\n$1row={field.choice}")] }, "選ぶ欄の設備情報を描いていない"],
+        ["設備方式を文字の欄に戻す", { form: ["src/components/halogen-bekki7-form.tsx", (s) => s.replace(', type: "choice", choice: EQUIPMENT_SYSTEM_CHOICES', "")] }, "設備方式"],
         ["点検種別を文字の欄に戻す", { form: ["src/components/bekki-result-form-base.tsx", (s) => s.replace("<BekkiInspectionTypeInput value={inspectionType} onChange={changeInspectionType} tall />", "<Input value={inspectionType} onChange={(e) => setInspectionType(e.target.value)} />")] }, "点検種別が選ぶ欄になっていない"],
         ["両方を選んだときの保存の形を変える", { typeLib: (s) => s.replace("    if (p.kiki && p.sougou) return BEKKI_INSPECTION_TYPE_FALLBACK\n", "    if (p.kiki && p.sougou) return \"機器点検・総合点検\"\n") }, "両方 → 機器・総合"],
     ]

@@ -7,12 +7,15 @@ const ERROR_MAP: [RegExp, string][] = [
     [/violates not-null/i, "必須項目が入力されていません。入力内容を確認してください。"],
     [/permission denied|row-level security/i, "この操作を行う権限がありません。ログインし直してください。"],
     [/JWT expired|invalid.*token/i, "セッションの有効期限が切れました。再ログインしてください。"],
-    [/network|fetch|ECONNREFUSED|ERR_NETWORK/i, "ネットワークに接続できません。接続を確認してもう一度お試しください。"],
+    [/network|fetch|load failed|ECONNREFUSED|ERR_NETWORK/i, "ネットワークに接続できません。接続を確認してもう一度お試しください。"],
     [/timeout|ETIMEDOUT/i, "サーバーからの応答がタイムアウトしました。しばらく待ってからお試しください。"],
     [/rate limit/i, "リクエストが多すぎます。しばらく待ってからお試しください。"],
     [/body exceeded.*limit|payload too large/i, "データが大きすぎます。画像を減らすか、入力内容を短くしてください。"],
     [/relation.*does not exist/i, "データベースのテーブルが見つかりません。管理者に連絡してください。"],
 ]
+
+/** 相手に届かなかったか（電波が弱い・切れた）。★Safari は「Load failed」、Chrome は「Failed to fetch」と書く */
+export const isUnreachable = (error: { message: string }): boolean => /failed to fetch|fetch failed|load failed|networkerror|network ?error|ERR_NETWORK/i.test(error.message)
 
 export function friendlyError(error: unknown): string {
     const raw = error instanceof Error ? error.message : String(error ?? "")

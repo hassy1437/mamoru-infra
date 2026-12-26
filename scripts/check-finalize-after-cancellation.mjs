@@ -28,8 +28,8 @@ const OUTPUT_PAGE = "src/app/inspection/[id]/itiran/[itiranId]/output/page.tsx"
 const EDIT_PAGE = "src/app/inspection/[id]/edit/page.tsx"
 const EDIT_FORM = "src/components/soukatsu-edit-form.tsx"
 const GATE = "src/lib/pdf-gate-client.ts"
-const BEKKI_FORMS = ["bekki-result-form-base", "foam-bekki5-form", "halogen-bekki7-form", "inert-gas-bekki6-form", "powder-bekki8-form",
-    "shokaki-bekki1-form", "shokasen-bekki2-form", "sprinkler-bekki3-form", "water-spray-bekki4-form"].map((n) => `src/components/${n}.tsx`)
+// 共通ベース（22 様式）と消火器
+const BEKKI_FORMS = ["bekki-result-form-base", "shokaki-bekki1-form"].map((n) => `src/components/${n}.tsx`)
 const PDF_BUTTONS = ["src/components/soukatsu-pdf-button.tsx", "src/components/itiran-pdf-button.tsx", "src/components/combined-pdf-button.tsx"]
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8")
 
@@ -205,7 +205,7 @@ if (SELF_TEST) {
         ["契約の読み口の結果を捨てる", (p) => p === LIB ? read(p).replace('supabase.rpc("finalize_not_contracted")', 'supabase.rpc("x_finalize_not_contracted")') : read(p), "契約の判定が違う: 契約が無い・未確定"],
         ["画面が notContracted を渡さない", (p) => p === PAGE ? read(p).replace("notContracted={finalization.notContracted}", "") : read(p), "notContracted を渡していない"],
         ["K2: 確定の記録を表から直に読む（直す前）", (p) => p === LIB ? read(p).replace('supabase.rpc("active_finalizations"', 'supabase.rpc("x_active_finalizations"') : read(p), "K2: 有効な確定を DB"],
-        ["K2: 点検票の 1 つが確定を見ない", (p) => p === BEKKI_FORMS[5] ? read(p).replace("const gate = await soukatsuPdfGate(soukatsuId)", "const gate = null") : read(p), "shokaki-bekki1-form.tsx の点検票の PDF が確定を見ていない"],
+        ["K2: 点検票の 1 つが確定を見ない", (p) => p === BEKKI_FORMS[1] ? read(p).replace("const gate = await soukatsuPdfGate(soukatsuId)", "const gate = null") : read(p), "shokaki-bekki1-form.tsx の点検票の PDF が確定を見ていない"],
         ["K2: 編集の画面が確定済みを渡さない", (p) => p === EDIT_PAGE ? read(p).replace("isFinalized={isFinalized}", "") : read(p), "K2: 編集の画面が確定済みかを渡していない"],
     ]
     for (const [label, src, expect] of mutants) {

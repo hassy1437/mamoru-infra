@@ -25,12 +25,10 @@ describe("点検票の行の判定を替える（定期テスト第11回の 79�
         const r = { judgment: "否", bad_content: "x", action_content: "" }
         expect(changeRowField(r, "judgment", "良")).toEqual({ judgment: "良", bad_content: "", action_content: "" })
     })
-    it("点検票 9 つの行の書き換えがこの関数を通る", () => {
-        const files = ["bekki-result-form-base", "shokaki-bekki1-form", "shokasen-bekki2-form", "sprinkler-bekki3-form", "water-spray-bekki4-form",
-            "foam-bekki5-form", "inert-gas-bekki6-form", "halogen-bekki7-form", "powder-bekki8-form"]
-        for (const f of files) {
+    it("点検票の行の書き換えがこの関数を通る（消火器と、ほかの 22 様式の共通ベース）", () => {
+        for (const f of ["bekki-result-form-base", "shokaki-bekki1-form"]) {
             const src = readFileSync(path.join(process.cwd(), "src", "components", `${f}.tsx`), "utf8")
-            // ★updateRowField の中だけを見る（すぐ下の容器の行など、判定の無い書き換えは対象外）
+            // ★updateRowField の中だけを見る（判定の無い書き換えは対象外）
             const start = src.indexOf("const updateRowField")
             const body = src.slice(start, src.indexOf("\n    }\n", start))
             expect(body, f).toContain("changeRowField(row, field, value)")

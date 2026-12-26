@@ -156,7 +156,10 @@ const CHECKS = [
     {
         file: "check-field-labels.py", stage: "静的",
         why: "⑧のエラーに出す項目ラベルが入力画面の表記とズレていないか",
-        runs: [{ cmd: [PY, "scripts/check-field-labels.py"], sentinel: "FIELD_LABELS_OK" }],
+        runs: [
+            { label: "自己診断", cmd: [PY, "scripts/check-field-labels.py", "--self-test"], sentinel: "SELF_TEST_OK" },
+            { cmd: [PY, "scripts/check-field-labels.py"], sentinel: "FIELD_LABELS_OK" },
+        ],
     },
     {
         file: "check-pdf-error-handling.py", stage: "静的",

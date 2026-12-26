@@ -12,7 +12,8 @@
 //          "機器点検"→"機器点検" / "総合点検"→"総合点検" / 空・null→"機器・総合"（従来の既定）
 //          PDF は「値が "機器" を含めば機器に○、"総合" を含めば総合に○」なので、"機器点検" は機器だけに○
 //   ②静的: 別記ページ（edit / output / shokaki を除く 22 枚）が総括表の inspection_type を select し、initial に渡す
-//   ③静的: 別記フォーム（shokaki を除く 22 本）の Props.initial に inspection_type がある
+//   ③静的: 別記フォーム（shokaki を除く 22 本）が inspection_type を受け取り、共通の画面へ渡す（{...props}）
+//          受け取る形は、自分の Props.initial に書くか、共通の BekkiFormProps（中身は base の Props.initial）
 //   ④静的: 点検種別の state を持つフォームは、既定をヘルパから取る（"機器・総合" を直書きしない・defaultInspectionType を使わない）
 //   ⑤静的: shokaki（別記様式1）は点検種別の欄を持たない。★持つようになったら配線を足すまで落とす
 //
@@ -74,9 +75,13 @@ function staticCheck({ pages, forms, base, shokakiForm }) {
         if (!/\.select\("[^"]*\binspection_type\b[^"]*"\)/.test(text)) problems.push(`${name}: 総括表の select に inspection_type が無い`)
         if (!text.includes("inspection_type: soukatsu.inspection_type,")) problems.push(`${name}: initial に inspection_type を渡していない`)
     }
-    // ③ フォームの Props.initial
+    // ③ フォームの Props.initial → 共通の画面
+    const own = "inspection_type?: string | null"
+    const shared = base.includes(own) && /export type BekkiFormProps = Pick<Props, "initial" \|/.test(base)
+    if (!base.includes(own)) problems.push(`src/components/${BASE}: Props.initial に inspection_type が無い`)
     for (const [name, text] of forms) {
-        if (!text.includes("inspection_type?: string | null")) problems.push(`${name}: Props.initial に inspection_type が無い`)
+        if (!text.includes(own) && !(shared && /\(props: BekkiFormProps\)/.test(text))) problems.push(`${name}: Props.initial に inspection_type が無い`)
+        if (!/<BekkiResultFormBase\n\s*\{\.\.\.props\}/.test(text)) problems.push(`${name}: initial を共通の画面に渡していない`)
     }
     // ④ 既定をヘルパから（base ＋ 自前で state を持つフォーム）
     for (const [name, text] of [["src/components/" + BASE, base], ...forms]) {
@@ -133,13 +138,18 @@ if (process.argv.includes("--self-test")) {
     if (pOld === pText) { console.log("自己診断: 注入先（ページの initial）が無い"); process.exit(1) }
     const s1 = staticCheck({ ...files, pages: [[pName, pOld], ...files.pages.slice(1)] })
     if (!s1.some((p) => p.includes(pName) && p.includes("渡していない"))) { console.log("自己診断: ページが渡さなくても落ちない"); process.exit(1) }
-    // ★陽性②: 自前で state を持つフォームが "機器・総合" を直書き（直す前の形）
-    const idx = files.forms.findIndex(([, t]) => /useState\(coerceString\(saved\.inspection_type,/.test(t))
-    const [fName, fText] = files.forms[idx]
-    const fOld = fText.replace("bekkiInspectionTypeDefault(initial.inspection_type)))", `"${FALLBACK}"))`)
-    if (fOld === fText) { console.log("自己診断: 注入先（フォームの useState）が無い"); process.exit(1) }
-    const forms2 = files.forms.slice(); forms2[idx] = [fName, fOld]
-    if (!staticCheck({ ...files, forms: forms2 }).some((p) => p.includes(fName))) { console.log("自己診断: フォームが直書きしても落ちない"); process.exit(1) }
+    // ★陽性②: 共通の画面が "機器・総合" を直書き（直す前の形）
+    const fixed = files.base.replace("bekkiInspectionTypeDefault(initial.inspection_type)))", `"${FALLBACK}"))`)
+    if (fixed === files.base) { console.log("自己診断: 注入先（base の useState）が無い"); process.exit(1) }
+    if (!staticCheck({ ...files, base: fixed }).some((p) => p.includes(BASE) && p.includes("直書き"))) { console.log("自己診断: 共通の画面が直書きしても落ちない"); process.exit(1) }
+    // ★陽性②の2: フォームが initial を共通の画面に渡さない／共通の Props から inspection_type が消える
+    const [fName, fText] = files.forms[0]
+    const cut = fText.replace("            {...props}\n", "")
+    if (cut === fText) { console.log("自己診断: 注入先（フォームの {...props}）が無い"); process.exit(1) }
+    if (!staticCheck({ ...files, forms: [[fName, cut], ...files.forms.slice(1)] }).some((p) => p.includes(fName) && p.includes("渡していない"))) { console.log("自己診断: フォームが渡さなくても落ちない"); process.exit(1) }
+    const noProp = files.base.replace("        inspection_type?: string | null\n", "")
+    if (noProp === files.base) { console.log("自己診断: 注入先（base の Props.initial）が無い"); process.exit(1) }
+    if (staticCheck({ ...files, base: noProp }).length < 2) { console.log("自己診断: 共通の Props から消えても落ちない"); process.exit(1) }
     // ★陽性③: base が固定値の口（defaultInspectionType）を持つ
     const baseOld = files.base.replace("bekkiInspectionTypeDefault(initial.inspection_type)))", "defaultInspectionType))")
     if (baseOld === files.base) { console.log("自己診断: 注入先（base の useState）が無い"); process.exit(1) }
@@ -151,7 +161,7 @@ if (process.argv.includes("--self-test")) {
     if (!behaviour(h1).some((p) => p.includes("倒れない"))) { console.log("自己診断: ヘルパが空を返しても落ちない"); process.exit(1) }
     console.log(`  陰性対照: ページ ${files.pages.length} 枚・フォーム ${files.forms.length} 本・base・ヘルパとも問題なし`)
     console.log("  陽性対照①: ページが initial に渡さない → 検出")
-    console.log("  陽性対照②: フォームが \"機器・総合\" を直書き → 検出")
+    console.log("  陽性対照②: 共通の画面が \"機器・総合\" を直書き・フォームが initial を渡さない・共通の Props から消える → 検出")
     console.log("  陽性対照③: base が defaultInspectionType を持つ → 検出")
     console.log("  陽性対照④: ヘルパが従来の既定に倒れない → 検出")
     console.log("SELF_TEST_OK")

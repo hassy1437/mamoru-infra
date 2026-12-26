@@ -67,7 +67,7 @@ describe("★使っている画面", () => {
         expect(read(p)).toMatch(/from "@\/lib\/action-button"/)
     })
 
-    // ★点検票（23 様式・9 部品）のいちばん下は scripts/check-iphone-input.mjs が見ている
+    // ★点検票（23 様式・共通ベースと消火器）のいちばん下は scripts/check-iphone-input.mjs が見ている
     it("★スマホの画面下の帯は大きくしない（常に出ているので入力欄が隠れる）", () => {
         expect(read("src/components/form-action-bar.tsx")).not.toMatch(/action-button/)
     })

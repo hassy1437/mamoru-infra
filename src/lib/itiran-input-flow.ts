@@ -101,6 +101,12 @@ export const buildItiranInputHref = (stepId: ItiranInputStepId, soukatsuId: stri
     return `/inspection/${soukatsuId}/itiran/${itiranId}/${step.routeSegment}`
 }
 
+/** 点検票を書く画面か（総括表・点検者一覧・結果出力などは false） */
+export const isItiranInputPath = (pathname: string) => {
+    const segment = /^\/inspection\/[^/]+\/itiran\/[^/]+\/([^/]+)\/?$/.exec(pathname)?.[1]
+    return STEPS.some((step) => step.routeSegment === segment)
+}
+
 export const getItiranInputPageTitle = (stepId: ItiranInputStepId) => getStep(stepId).title
 
 export const getItiranInputBackLabel = (stepId: ItiranInputStepId) =>

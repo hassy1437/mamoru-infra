@@ -5,7 +5,7 @@ import { BekkiHeadingCard, BekkiHeadingTableRow } from "@/components/bekki-headi
 import { bekkiPeriodDefault } from "@/lib/bekki-period"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useFormDraft } from "@/hooks/use-form-draft"
-import { NOT_SAVED_ANYWHERE, SAVED_ON_DEVICE_SHORT } from "@/lib/draft-messages"
+import { NOT_SAVED_ANYWHERE, RESTORED_FROM_DEVICE, SAVED_ON_DEVICE_SHORT } from "@/lib/draft-messages"
 import { WRAP_CLS, bindLabelBreaks } from "@/components/row-label"
 import { Button } from "@/components/ui/button"
 import { DOWNLOAD_BUTTON, PREVIEW_BUTTON, SAVE_BUTTON } from "@/lib/action-button"
@@ -516,7 +516,7 @@ export default function ShokakiBekki1Form({
                 setSummaryRows(hydrateSummaryRows(6, p.summary_rows))
                 setResumed(true)
                 setUnsent(draft.unsent)
-                setSaveMessage(draft.unsent ? "オフラインの下書きを復元しました" : savedLabel(draft.savedAt))
+                setSaveMessage(draft.unsent ? RESTORED_FROM_DEVICE : savedLabel(draft.savedAt))
             } finally {
                 if (!cancelled) { restoreReadyRef.current = true; setRestored(true) }
             }

@@ -51,6 +51,14 @@ To learn more about Next.js, take a look at the following resources:
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
+## サーバーの処理は東京で動かす
+
+`vercel.json` の `"regions": ["hnd1"]` で、画面・API の処理を東京に置いています。データベース（Supabase）が東京にあるため、
+ほかの場所（Vercel の既定はアメリカ東部の `iad1`）で動かすと、データベースを 1 回読むたびに太平洋を往復して画面が遅くなります。
+
+確かめ方: `curl -sI https://app.mamoruinfra.com/login | grep -iE 'x-vercel-id: [a-z0-9]+::hnd1::'` で行が出ること。
+1 つ目の場所は入口で、2 つ目が処理の動いた場所です（`hnd1::iad1::…` なら、処理はアメリカのまま）。
+
 ## Deploy on Vercel
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.

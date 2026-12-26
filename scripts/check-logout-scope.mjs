@@ -5,34 +5,55 @@
 //   同じ Supabase の口座なので、片方でログアウトすると、もう片方まで切れていた（2026-10-05 の通し確認）。
 //   ★画面には何も起きず、別の画面で突然ログインし直しになるだけなので、元に戻っても気付きにくい。
 //
+// ■ 見るもの（2026-12-25 に、ログアウトを src/lib/end-session.ts の 1 か所にまとめた）
+//   ・end-session.ts が scope: "local" で切る
+//   ・サーバーに届かないときは leaveSignedOut で移る（遅れて書き直されたログインの印も消す）
+//   ・ログアウトのボタンと招待の画面が、signOut を直接呼ばず、同じ流れ（logout-flow）を使う
+//
 // 使い方: node scripts/check-logout-scope.mjs [--self-test]
 import fs from "fs"
 import path from "path"
 
-const FILE = "src/components/logout-button.tsx"
-const judge = (src) => {
+const CORE = "src/lib/end-session.ts"
+const FLOW = "src/components/logout-flow.tsx"
+const USERS = ["src/components/logout-button.tsx", "src/components/invite-accept.tsx"]
+const LOCAL = 'signOut({ scope: "local" })'
+
+const judge = (files) => {
     const problems = []
-    if (!src.includes('signOut({ scope: "local" })')) problems.push(`${FILE}: ログアウトが scope: "local" でない`)
-    if (/signOut\(\s*\)/.test(src)) problems.push(`${FILE}: 範囲を指定しない signOut()（既定は global）がある`)
+    if (!files[CORE].includes(LOCAL)) problems.push(`${CORE}: ログアウトが scope: "local" でない`)
+    if (!/endSession\(/.test(files[FLOW])) problems.push(`${FLOW}: ログアウトが ${CORE} を通っていない`)
+    if (!/leaveSignedOut\(/.test(files[FLOW])) problems.push(`${FLOW}: サーバーに届かないときに、${CORE} の leaveSignedOut で移っていない`)
+    for (const f of USERS) if (!/useLogoutFlow\(/.test(files[f])) problems.push(`${f}: ログアウトが ${FLOW} を通っていない`)
+    for (const f of [CORE, FLOW, ...USERS]) {
+        if (/signOut\(\s*\)/.test(files[f])) problems.push(`${f}: 範囲を指定しない signOut()（既定は global）がある`)
+    }
     return problems
 }
-const src = fs.readFileSync(path.join(process.cwd(), FILE), "utf8")
+const files = Object.fromEntries([CORE, FLOW, ...USERS].map((f) => [f, fs.readFileSync(path.join(process.cwd(), f), "utf8")]))
 
 if (process.argv.includes("--self-test")) {
-    if (judge(src).length) {
+    if (judge(files).length) {
         console.log("自己診断: 現状が既にNG（陰性対照が成立しない）")
         process.exit(1)
     }
-    if (!judge(src.replace('signOut({ scope: "local" })', "signOut()")).length) {
-        console.log("自己診断: 既定（global）に戻しても検出できない")
-        process.exit(1)
+    const broken = [
+        ["既定（global）に戻す", { ...files, [CORE]: files[CORE].replace(LOCAL, "signOut()") }],
+        ["サーバーに届かないときに、ただ移るだけにする", { ...files, [FLOW]: files[FLOW].replace(/leaveSignedOut\(/g, "window.location.replace(") }],
+        ...USERS.map((f) => [`${f} で直接 signOut する`, { ...files, [f]: files[f].replace(/useLogoutFlow\(/g, "signOut()(") }]),
+    ]
+    for (const [name, changed] of broken) {
+        if (!judge(changed).length) {
+            console.log(`自己診断: 「${name}」を検出できない`)
+            process.exit(1)
+        }
     }
     console.log("  陰性対照: ログアウトはこの端末だけ")
-    console.log("  陽性対照: signOut() に戻す → 検出")
+    for (const [name] of broken) console.log(`  陽性対照: ${name} → 検出`)
     console.log("SELF_TEST_OK")
     process.exit(0)
 }
-const problems = judge(src)
+const problems = judge(files)
 console.log("ログアウトの範囲を検査")
 if (problems.length) {
     console.log("★NG:")

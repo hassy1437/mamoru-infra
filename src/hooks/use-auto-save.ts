@@ -10,8 +10,9 @@ import { useEffect, useRef } from "react"
  *   iPhone の Safari は裏に回したタブを捨てることがあり、5 秒を待たずに切り替えると直前の入力が消えうる
  * ・画面の中で別の画面へ移るときは、各様式のアンマウント時の保存が受け持つ（ここでは扱わない）
  * ・最初の描画（保存済みの値を読んだだけ）では保存しない
+ * ・onSaved はサーバーに入ったときだけ呼ぶ（true か "server"。圏外で端末にだけ残したときは "device" が返る）
  */
-export function useAutoSave(payload: unknown, save: () => Promise<boolean>, onSaved: () => void, delayMs = 5000) {
+export function useAutoSave(payload: unknown, save: () => Promise<boolean | string>, onSaved: () => void, delayMs = 5000) {
     const saveRef = useRef(save)
     const onSavedRef = useRef(onSaved)
     useEffect(() => {
@@ -28,7 +29,7 @@ export function useAutoSave(payload: unknown, save: () => Promise<boolean>, onSa
         }
         timer.current = setTimeout(() => {
             timer.current = null
-            saveRef.current().then((ok) => { if (ok) onSavedRef.current() })
+            saveRef.current().then((ok) => { if (ok === true || ok === "server") onSavedRef.current() })
         }, delayMs)
         return () => {
             if (timer.current) clearTimeout(timer.current)
@@ -41,7 +42,7 @@ export function useAutoSave(payload: unknown, save: () => Promise<boolean>, onSa
             if (!timer.current) return
             clearTimeout(timer.current)
             timer.current = null
-            saveRef.current().then((ok) => { if (ok) onSavedRef.current() })
+            saveRef.current().then((ok) => { if (ok === true || ok === "server") onSavedRef.current() })
         }
         const onVisibility = () => { if (document.visibilityState === "hidden") flush() }
         document.addEventListener("visibilitychange", onVisibility)

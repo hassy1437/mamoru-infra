@@ -1,9 +1,17 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
+import { PAGE_OWNER_HEADER } from '@/lib/page-owner'
 import { isPdfApiPath, PDF_API_NOT_CONFIGURED_BODY, PDF_API_UNAUTHORIZED_BODY } from '@/lib/pdf-api-guard'
 
 export async function updateSession(request: NextRequest) {
+    // ★「オフラインです」の画面の写しは、ログアウトしても端末に残る（public/sw.js）。だれがログインしていても、同じ中身（ログインしていない人の画面）で返す
+    if (request.nextUrl.pathname === '/offline') {
+        const headers = new Headers(request.headers)
+        headers.delete('cookie')
+        return NextResponse.next({ request: { headers } })
+    }
+
     let supabaseResponse = NextResponse.next({ request })
     // ★PDF 生成の口はログインしている人だけ（src/lib/pdf-api-guard.ts）。★確かめられないときも通さない。
     const pdfApi = isPdfApiPath(request.nextUrl.pathname)
@@ -67,6 +75,9 @@ export async function updateSession(request: NextRequest) {
             url.pathname = '/tool'
             return NextResponse.redirect(url)
         }
+
+        // ★だれの画面か（本人の ID）。端末に残す写しを利用者ごとに分けるのに使う（public/sw.js）
+        if (user) supabaseResponse.headers.set(PAGE_OWNER_HEADER, user.id)
     } catch {
         // Auth check failed — allow request through without redirecting
         // ★ただし PDF 生成の口は通さない（fail-closed）

@@ -4,8 +4,17 @@ import { createContext, useContext, useEffect, useState } from "react"
 import { createClient } from "@/lib/supabase/client"
 import type { User } from "@supabase/supabase-js"
 
-const AuthContext = createContext<{ user: User | null; loading: boolean }>({
+const AuthContext = createContext<{
+    user: User | null
+    /**
+     * 利用者の ID。★圏外でも分かる（user は、圏外でログインの印の期限が切れていると null になる）。
+     * 端末に残す控え・写真の持ち主に使う（src/lib/draft-rules.ts）
+     */
+    ownerId: string | null
+    loading: boolean
+}>({
     user: null,
+    ownerId: null,
     loading: true,
 })
 
@@ -17,6 +26,7 @@ export function AuthProvider({
     initialUser: User | null
 }) {
     const [user, setUser] = useState<User | null>(initialUser)
+    const [ownerId, setOwnerId] = useState<string | null>(initialUser?.id ?? null)
     const [loading, setLoading] = useState(!initialUser)
 
     useEffect(() => {
@@ -24,8 +34,10 @@ export function AuthProvider({
             const supabase = createClient()
             const {
                 data: { subscription },
-            } = supabase.auth.onAuthStateChange((_event, session) => {
+            } = supabase.auth.onAuthStateChange((event, session) => {
                 setUser(session?.user ?? null)
+                if (session?.user) setOwnerId(session.user.id)
+                else if (event === "SIGNED_OUT") setOwnerId(null)
                 setLoading(false)
             })
 
@@ -37,7 +49,7 @@ export function AuthProvider({
     }, [])
 
     return (
-        <AuthContext.Provider value={{ user, loading }}>
+        <AuthContext.Provider value={{ user, ownerId, loading }}>
             {children}
         </AuthContext.Provider>
     )

@@ -10,6 +10,7 @@ import {
     deletePhoto,
     type LocalPhoto,
 } from "@/lib/local-draft"
+import { useAuth } from "@/components/auth-provider"
 import { formatJstDateTime } from "@/lib/date-utils"
 
 interface CameraInputProps {
@@ -17,6 +18,7 @@ interface CameraInputProps {
 }
 
 export default function CameraInput({ itiranId }: CameraInputProps) {
+    const { ownerId } = useAuth()
     const [photos, setPhotos] = useState<LocalPhoto[]>([])
     const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -33,11 +35,13 @@ export default function CameraInput({ itiranId }: CameraInputProps) {
                 dataUrl,
                 note: "",
                 createdAt: new Date().toISOString(),
+                // ★ログアウトのときに「だれの写真か」を見分ける（src/lib/device-copies.ts）
+                ...(ownerId ? { owner: ownerId } : {}),
             }
             await savePhoto(photo)
             setPhotos((prev) => [...prev, photo])
         },
-        [itiranId]
+        [itiranId, ownerId]
     )
 
     const handleFileChange = useCallback(

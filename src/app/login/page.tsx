@@ -1,9 +1,10 @@
 "use client"
 
-import { Suspense, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { createClient } from "@/lib/supabase/client"
+import { forgetCopies } from "@/lib/device-copies"
 import { markMyPasswordSet } from "@/lib/password-mark"
 import { DEFAULT_AFTER_LOGIN, safeNextPath } from "@/lib/safe-next"
 import { CAPTCHA_FAILED, CAPTCHA_NOT_READY, isCaptchaFailure } from "@/lib/captcha"
@@ -29,6 +30,9 @@ function LoginForm() {
     const [error, setError] = useState<string | null>(null)
     // ★ロボットよけ（M-B1・src/lib/captcha.ts）。環境変数が無いあいだは何も出さず、トークンも渡さない
     const captcha = useCaptcha()
+
+    // ログインの画面が出た＝この端末のログインが切れている。前の人の画面の写しと、保存済みの控えを消す
+    useEffect(() => { void forgetCopies() }, [])
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault()

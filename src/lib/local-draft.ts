@@ -1,4 +1,6 @@
 // IndexedDB wrapper for offline draft storage and photo storage
+// ★控えの決まり（名前・いつ消すか）は src/lib/draft-rules.ts
+import { syncedRecord, type DraftRecord, type StoredDraft } from "@/lib/draft-rules"
 
 const DB_NAME = "mamoru-infra"
 const DB_VERSION = 1
@@ -24,37 +26,61 @@ function openDB(): Promise<IDBDatabase> {
 
 // --- Draft storage ---
 
-export async function saveDraftLocal(key: string, payload: unknown): Promise<void> {
+/** 1 つの入れ物を 1 回の取引で触る。work が返した値を、取引が終わってから返す */
+async function inStore<T>(store: string, mode: IDBTransactionMode, work: (os: IDBObjectStore, done: (value: T) => void) => void): Promise<T | undefined> {
     const db = await openDB()
     return new Promise((resolve, reject) => {
-        const tx = db.transaction(DRAFT_STORE, "readwrite")
-        tx.objectStore(DRAFT_STORE).put(
-            { payload, savedAt: new Date().toISOString() },
-            key
-        )
-        tx.oncomplete = () => resolve()
+        let value: T | undefined
+        const tx = db.transaction(store, mode)
+        work(tx.objectStore(store), (v) => { value = v })
+        tx.oncomplete = () => resolve(value)
         tx.onerror = () => reject(tx.error)
+        tx.onabort = () => reject(tx.error)
     })
 }
 
-export async function loadDraftLocal(key: string): Promise<{ payload: unknown; savedAt: string } | null> {
-    const db = await openDB()
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(DRAFT_STORE, "readonly")
-        const req = tx.objectStore(DRAFT_STORE).get(key)
-        req.onsuccess = () => resolve(req.result ?? null)
-        req.onerror = () => reject(req.error)
-    })
+/** 控えを残す（まだサーバーに送れていないものとして） */
+export async function saveDraftLocal(key: string, payload: unknown, owner: string | null): Promise<void> {
+    const record: DraftRecord = { payload, savedAt: new Date().toISOString(), ...(owner ? { owner } : {}) }
+    await inStore(DRAFT_STORE, "readwrite", (os) => { os.put(record, key) })
 }
 
-export async function deleteDraftLocal(key: string): Promise<void> {
-    const db = await openDB()
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(DRAFT_STORE, "readwrite")
-        tx.objectStore(DRAFT_STORE).delete(key)
-        tx.oncomplete = () => resolve()
-        tx.onerror = () => reject(tx.error)
-    })
+export async function loadDraftLocal(key: string): Promise<DraftRecord | null> {
+    return (await inStore<DraftRecord | null>(DRAFT_STORE, "readonly", (os, done) => {
+        const req = os.get(key)
+        req.onsuccess = () => done((req.result as DraftRecord | undefined) ?? null)
+    })) ?? null
+}
+
+/** サーバーに入った中身と同じなら「保存済み」の印を付ける。★比べると書くを 1 回の取引で行う（決まりは syncedRecord） */
+export async function markDraftSynced(key: string, payload: unknown): Promise<boolean> {
+    return (await inStore<boolean>(DRAFT_STORE, "readwrite", (os, done) => {
+        const req = os.get(key)
+        req.onsuccess = () => {
+            const next = syncedRecord(req.result as DraftRecord | undefined, payload, new Date().toISOString())
+            if (!next) return
+            os.put(next, key)
+            done(true)
+        }
+    })) ?? false
+}
+
+export async function listDrafts(): Promise<StoredDraft[]> {
+    return (await inStore<StoredDraft[]>(DRAFT_STORE, "readonly", (os, done) => {
+        const out: StoredDraft[] = []
+        const req = os.openCursor()
+        req.onsuccess = () => {
+            const cursor = req.result
+            if (!cursor) return done(out)
+            out.push({ key: String(cursor.key), record: cursor.value as DraftRecord })
+            cursor.continue()
+        }
+    })) ?? []
+}
+
+export async function deleteDrafts(keys: readonly string[]): Promise<void> {
+    if (keys.length === 0) return
+    await inStore(DRAFT_STORE, "readwrite", (os) => { for (const key of keys) os.delete(key) })
 }
 
 // --- Photo storage ---
@@ -65,6 +91,8 @@ export interface LocalPhoto {
     dataUrl: string
     note: string
     createdAt: string
+    /** 撮った人（利用者の ID）。無ければ、だれのものか分からない（2026-12 より前の写真） */
+    owner?: string
 }
 
 export async function savePhoto(photo: LocalPhoto): Promise<void> {
@@ -98,4 +126,24 @@ export async function deletePhoto(id: string): Promise<void> {
         tx.oncomplete = () => resolve()
         tx.onerror = () => reject(tx.error)
     })
+}
+
+/** 端末にある写真の ID と持ち主（★中身は返さない。ログアウトのときに枚数を数えるため） */
+export async function listPhotoOwners(): Promise<{ id: string; owner: string | null }[]> {
+    return (await inStore<{ id: string; owner: string | null }[]>(PHOTO_STORE, "readonly", (os, done) => {
+        const out: { id: string; owner: string | null }[] = []
+        const req = os.openCursor()
+        req.onsuccess = () => {
+            const cursor = req.result
+            if (!cursor) return done(out)
+            const p = cursor.value as LocalPhoto
+            out.push({ id: p.id, owner: p.owner ?? null })
+            cursor.continue()
+        }
+    })) ?? []
+}
+
+export async function deletePhotos(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return
+    await inStore(PHOTO_STORE, "readwrite", (os) => { for (const id of ids) os.delete(id) })
 }

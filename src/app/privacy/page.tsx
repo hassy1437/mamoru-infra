@@ -25,7 +25,7 @@ export default function PrivacyPage() {
                 <div className="prose prose-slate max-w-none space-y-6 text-sm leading-relaxed text-slate-700">
                     {/* ★ロボットよけ（Cloudflare Turnstile・M-B1）を足した日（本番に出たのは 2026-12-02 の朝。書いたのは 12-01。その前は 2026-11-11＝地図・見取り図）。
                         次に中身を変えたら、この日付も変える */}
-                    <p>最終更新日: 2026年12月25日</p>
+                    <p>最終更新日: 2026年12月26日</p>
 
                     <section className="space-y-3">
                         <h2 className="text-lg font-bold text-slate-900">1. 収集する情報</h2>

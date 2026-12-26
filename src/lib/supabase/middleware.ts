@@ -5,6 +5,13 @@ import { PAGE_OWNER_HEADER } from '@/lib/page-owner'
 import { isPdfApiPath, PDF_API_NOT_CONFIGURED_BODY, PDF_API_UNAUTHORIZED_BODY } from '@/lib/pdf-api-guard'
 
 export async function updateSession(request: NextRequest) {
+    // ★「オフラインです」の画面の写しは、ログアウトしても端末に残る（public/sw.js）。だれがログインしていても、同じ中身（ログインしていない人の画面）で返す
+    if (request.nextUrl.pathname === '/offline') {
+        const headers = new Headers(request.headers)
+        headers.delete('cookie')
+        return NextResponse.next({ request: { headers } })
+    }
+
     let supabaseResponse = NextResponse.next({ request })
     // ★PDF 生成の口はログインしている人だけ（src/lib/pdf-api-guard.ts）。★確かめられないときも通さない。
     const pdfApi = isPdfApiPath(request.nextUrl.pathname)

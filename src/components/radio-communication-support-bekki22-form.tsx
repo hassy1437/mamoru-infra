@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<RadioCommunicationSupportBekki22Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -50,7 +52,6 @@ export default function RadioCommunicationSupportBekki22Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="無線通信補助設備点検票（別記様式22）"
             iframeTitle="無線通信補助設備点検票（別記様式22）PDFプレビュー"
             apiPath="/api/generate-radio-communication-support-bekki22-pdf"
             kikiOnly

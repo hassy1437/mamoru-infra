@@ -9,7 +9,7 @@
 // ■ 検査すること（★行を描く画面は一覧を持たず、ファイルから拾う）
 //   行ラベルの配列を map して行を描く画面（共通ベースと、独自に描く別記）は全部:
 //   1. 表（デスクトップ）とカード（スマホ）の両方で、isBekkiHeadingLabel(label) の行を見出しとして描く
-//   2. 「すべて良にする」が見出し行を飛ばす
+//   2. 「すべて良にする」が見出し行を飛ばす（共通ベースは planBulkGood で行を選ぶ。見出し行を飛ばすことは check-bekki-bulk-good が動かして確かめる）
 //
 // 使い方: node scripts/check-heading-row-inputs.mjs [--self-test]
 import fs from "fs"
@@ -43,7 +43,9 @@ function judge(files) {
         if (tableHeads < 1) problems.push(`${name}: 表で見出し行を見出しとして描いていない（入力欄が出る）`)
         if (cardHeads < 1) problems.push(`${name}: カード（スマホ）で見出し行を見出しとして描いていない（入力欄が出る）`)
         const allGood = src.match(/judgment === "" (&& !isBekkiHeadingLabel\([^)]*\) )?\? \{ \.\.\.row, judgment: "良" \}/g) ?? []
-        if (allGood.length === 0) problems.push(`${name}: 「すべて良にする」が見つからない`)
+        const byPlan = /const planOfTable = [^\n]*=> planBulkGood\(/.test(src)
+            && /const markAllGood = [^\n]*\n        const targets = planOfTable\(key\)\.targets\[key\]\n[^\n]*applyBulkGood\(prev\[key\], targets\)/.test(src)
+        if (allGood.length === 0 && !byPlan) problems.push(`${name}: 「すべて良にする」が見つからない`)
         for (const a of allGood) {
             if (!a.includes("isBekkiHeadingLabel")) problems.push(`${name}: 「すべて良にする」が見出し行にも「良」を入れる`)
         }
@@ -70,7 +72,7 @@ if (process.argv.includes("--self-test")) {
     const cases = [
         ["共通ベースの表で見出し扱いを外す", base, "isBekkiHeadingLabel(label) ? (", "false ? (", (p) => p.startsWith(base) && p.includes("表で見出し行")],
         ["別記6 のカードで見出し扱いを外す", b6, /isBekkiHeadingLabel\(label\) \? \(\s*<BekkiHeadingCard/, "false ? (<BekkiHeadingCard", (p) => p.startsWith(b6) && p.includes("カード")],
-        ["共通ベースの「すべて良にする」を見出し行にも入れる形に戻す", base, ' && !isBekkiHeadingLabel(labels[i] ?? "")', "", (p) => p.startsWith(base) && p.includes("見出し行にも「良」")],
+        ["共通ベースの「すべて良にする」を見出し行にも入れる形に戻す", base, "applyBulkGood(prev[key], targets) }))", 'prev[key].map((row) => (row.judgment === "" ? { ...row, judgment: "良" } : row)) }))', (p) => p.startsWith(base) && p.includes("見出し行にも「良」")],
     ]
     for (const [label, file, from, to, hit] of cases) {
         let mutated

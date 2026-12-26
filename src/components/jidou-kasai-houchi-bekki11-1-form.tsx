@@ -34,6 +34,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<JidouKasaiHouchiBekki11_1Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -114,16 +116,14 @@ const PAGE3_ITEMS = [
 // ★感知器の種類・鳴動方式の選択肢は src/lib/bekki-choice-rows.ts（全様式の選択肢の欄を 1 か所で定義・2026-10-20）
 
 export default function JidouKasaiHouchiBekki11_1Form(props: Props) {
-    // ★保存済み payload の extra_fields から読む（保存形は string の "1"）。
+    // ★画面の今の値で決める（保存形は string の "1"）。以前は保存済みの値だけを見ていて、チェックした直後は
+    //   画面に出ている 23 行が、PDF（今の値で消す）には出なかった（2026-12-26）。
     //   未回答・"" は false 扱い＝従来どおり全行を入力・出力する（安全側）。
-    const hasAutoTest =
-        (props.savedPayload?.extra_fields as Record<string, string> | undefined)?.[
-            AUTO_TEST_ATTR
-        ] === "1"
+    const hiddenRow = (label: string, _idx: number, extraFields: Record<string, string>) =>
+        !isRowActive(label, extraFields[AUTO_TEST_ATTR] === "1")
     return (
         <BekkiResultFormBase
             {...props}
-            title="自動火災報知設備点検票（別記様式11の1）"
             iframeTitle="自動火災報知設備点検票（別記様式11の1）PDFプレビュー"
             apiPath="/api/generate-jidou-kasai-houchi-bekki11-1-pdf"
             dbTable="inspection_jidou_kasai_houchi_bekki11_1"
@@ -134,23 +134,24 @@ export default function JidouKasaiHouchiBekki11_1Form(props: Props) {
                     title: "（その1）機器点検",
                     labels: PAGE1_ITEMS,
                     // ★labels は絞らない。描画だけを飛ばす（行数と idx は不変＝値が残る）。
-                    hiddenRow: (l) => !isRowActive(l, hasAutoTest),
+                    hiddenRow,
                     hiddenRowNotice: AUTO_TEST_COLLAPSED_NOTICE,
                 },
                 {
                     key: "page2_rows",
                     title: "（その2）機器点検",
                     labels: PAGE2_ITEMS,
-                    hiddenRow: (l) => !isRowActive(l, hasAutoTest),
+                    hiddenRow,
                     hiddenRowNotice: AUTO_TEST_COLLAPSED_NOTICE,
                 },
                 {
                     key: "page3_rows",
-                    title: "（その3）総合点検",
+                    // ★紙のその3 は、上の 7 行が機器点検・見出しの下の 4 行が総合点検
+                    title: "（その3）機器・総合点検",
                     labels: PAGE3_ITEMS,
                     // ★その3にも※行が2件ある（合計23件の内訳: その1=11 / その2=10 / その3=2）。
                     //   ここを漏らすと「23項目」と表示しながら21行しか畳まれない。
-                    hiddenRow: (l) => !isRowActive(l, hasAutoTest),
+                    hiddenRow,
                     hiddenRowNotice: AUTO_TEST_COLLAPSED_NOTICE,
                 },
             ]}

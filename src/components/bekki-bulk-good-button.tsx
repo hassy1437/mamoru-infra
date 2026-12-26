@@ -11,7 +11,9 @@ import {
     bulkGoodConfirmText,
     bulkGoodResultText,
     countJudgments,
+    isKikiOnlyInspection,
     planBulkGood,
+    sogoRowIndexes,
     type BulkGoodSection,
 } from "@/lib/bekki-bulk-good"
 import { DEFAULT_GOOD_CONFIRM_LABEL, DEFAULT_GOOD_NOTICE } from "@/lib/bekki-default-good"
@@ -104,6 +106,8 @@ export function BekkiBulkGoodButton({
 
     // ★出すかどうかは開いたときに決める。下で「確かめました」を押した瞬間に上のこの箱が消えると、iPhone では見ている所がずれる
     const [showNotice] = useState(fresh || defaulted || (brief && confirmed))
+    // ★機器点検だけのときは、総合点検の行は空欄のまま。「全部「良」です」と言わない（文の長さが変わると見ている所がずれるので、これも開いたときに決める）
+    const [kikiRowsOnly] = useState(() => isKikiOnlyInspection(inspectionType) && sections.some((s) => sogoRowIndexes(form, s.key, s.labels).size > 0))
     if (brief) {
         if (!showNotice) return null
         const { good, bad } = countJudgments(sections)
@@ -112,7 +116,7 @@ export function BekkiBulkGoodButton({
                 <p className="text-[17px] font-bold leading-normal">
                     {resumed || confirmed
                         ? <>前に書いたものが<span className="inline-block">入っています</span><span className="inline-block">（良 {good} 行・否 {bad} 行）。</span></>
-                        : <>はじめは全部「良」です。<br />悪い所だけ「否」を<span className="inline-block">押してください。</span></>}
+                        : <>{kikiRowsOnly && <span className="inline-block">機器点検の行は、</span>}<span className="inline-block">はじめは全部「良」です。</span><br />悪い所だけ「否」を<span className="inline-block">押してください。</span></>}
                 </p>
                 {/* ★最後に押すものを、はじめに書く。「何を押したら終わりか分からない」が多かった（2026-12-26 の模擬の人の試し） */}
                 {/* ★下で「確かめました」を押した瞬間に行数が変わると、iPhone では見ている所がずれる。幅の狭いスマホでは 2 行ぶん取っておく */}

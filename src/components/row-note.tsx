@@ -26,17 +26,23 @@ export const NOTE_COLLAPSE_THRESHOLD = 60;
 /** 畳んだときに見せる文字数。★「何の条件か」が分かる程度は必ず見せる。 */
 const PREVIEW_CHARS = 28;
 
-export function RowNote({ text, className = "" }: { text: string; className?: string }) {
+export function RowNote({ text, className = "", large = false }: {
+  text: string;
+  className?: string;
+  /** スマホのカードで字を大きくする（屋外で読めるように・2026-12-26） */
+  large?: boolean;
+}) {
+  const cls = `${large ? "text-[15px] text-amber-800" : "text-xs text-amber-700"} leading-snug ${className}`;
   const [open, setOpen] = useState(false);
   const full = `※ ${text}`;
 
   // 短いものはそのまま出す（畳むボタンが増えるだけで読みにくくなる）。
   if (full.length <= NOTE_COLLAPSE_THRESHOLD) {
-    return <div className={`text-xs text-amber-700 leading-snug ${className}`}>{full}</div>;
+    return <div className={cls}>{full}</div>;
   }
 
   return (
-    <div className={`text-xs text-amber-700 leading-snug ${className}`}>
+    <div className={cls}>
       {/*
         ★畳んでいるときも冒頭は見せる。全部隠すと「なぜこの欄が特別なのか」が
           分からなくなり、注記を足した意味が消える。

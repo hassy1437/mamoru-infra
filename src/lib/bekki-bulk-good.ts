@@ -15,7 +15,9 @@ import { PDF_MERGE_CONFIG } from "@/lib/pdf-merge-config"
  *   ・★点検種別が「機器点検」だけのときは、総合点検の行に入れない（していない点検に○を付けない）
  *   ・行ごとに「良」を入れる。「一式 異常なし」のようにまとめない（紙は行ごとに○が要る）
  *
- * ★表ごとのボタン（各フォームの markAllGood）は従来どおり。総合点検の表で押したときは業者の意思なので入れる。
+ * ★表ごとのボタンは、共通ベースの 15 様式では同じ規則（planBulkGood）をその表だけにかける（2026-12-26）。
+ *   以前は「総合点検の表で押したときは業者の意思なので入れる」だったが、表の終わりに置くと、機器点検でも押しやすくなり、
+ *   していない点検に○が付く。専用フォームの 7 様式はまだ従来どおり。
  * ★scripts/check-bekki-bulk-good.mjs が、23 様式の配線と総合点検の行の数を見張る。
  */
 
@@ -152,17 +154,53 @@ export function bulkGoodResultText(plan: BulkGoodPlan): string {
 
 export type JudgmentCounts = { good: number; bad: number; blank: number }
 
-/** 良・否・空欄の行を数える（★見出しの行と、画面で畳んでいる行は数えない） */
-export function countJudgments(sections: readonly BulkGoodSection[]): JudgmentCounts {
+/**
+ * 良・否・空欄の行を数える（★見出しの行と、画面で畳んでいる行は数えない）。
+ * form と点検種別を渡すと、機器点検だけのときの総合点検の空欄は数えない（空欄のままでよい行）。
+ */
+export function countJudgments(sections: readonly BulkGoodSection[], form?: string, inspectionType?: string | null): JudgmentCounts {
     const counts: JudgmentCounts = { good: 0, bad: 0, blank: 0 }
+    const kikiOnly = form !== undefined && isKikiOnlyInspection(inspectionType)
     for (const s of sections) {
+        const sogo = kikiOnly ? sogoRowIndexes(form, s.key, s.labels) : null
         s.labels.forEach((label, i) => {
             if (isBekkiHeadingLabel(label) || s.hiddenRow?.(label, i)) return
             const judgment = s.rows[i]?.judgment ?? ""
             if (judgment === "良") counts.good += 1
             else if (judgment === "否") counts.bad += 1
-            else counts.blank += 1
+            else if (!sogo?.has(i)) counts.blank += 1
         })
     }
     return counts
+}
+
+export type KikiOnlySogo = {
+    /** 空欄のままの行の数 */
+    blank: number
+    /** 「良」が残っている行（表ごとの添字）と、その数 */
+    good: Record<string, number[]>
+    goodCount: number
+}
+
+/**
+ * 機器点検だけのときの、総合点検の行のようす（2026-12-26）。機器点検だけでないとき・総合点検の行が無い様式は null。
+ * ★「良」が残るのは、開いたあとで点検種別を機器点検に変えたときと、前回の複製。勝手には消さず、画面で知らせて空欄に戻せるようにする
+ */
+export function kikiOnlySogo(form: string, inspectionType: string | null | undefined, sections: readonly BulkGoodSection[]): KikiOnlySogo | null {
+    if (!isKikiOnlyInspection(inspectionType)) return null
+    const out: KikiOnlySogo = { blank: 0, good: {}, goodCount: 0 }
+    let rows = 0
+    for (const s of sections) {
+        const good: number[] = []
+        for (const i of sogoRowIndexes(form, s.key, s.labels)) {
+            if (s.hiddenRow?.(s.labels[i], i)) continue
+            rows += 1
+            const judgment = s.rows[i]?.judgment ?? ""
+            if (judgment === "") out.blank += 1
+            if (judgment === "良") good.push(i)
+        }
+        out.good[s.key] = good
+        out.goodCount += good.length
+    }
+    return rows > 0 ? out : null
 }

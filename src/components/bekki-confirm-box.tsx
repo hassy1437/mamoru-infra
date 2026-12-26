@@ -13,6 +13,8 @@ export type BadRow = {
     /** 移る先の要素の id */
     id: string
     label: string
+    /** 名前の前置き（長い名前の様式だけ。小さく上に出す） */
+    path?: string
     /** 書いてあるもの（種類・数・内容） */
     text: string
     /** 空の欄の名前 */
@@ -43,6 +45,7 @@ export function BekkiConfirmBox({
     fill,
     filled,
     question = "全部の行を見ましたか？",
+    sogo = null,
 }: {
     state: ConfirmState
     counts: JudgmentCounts
@@ -60,6 +63,11 @@ export function BekkiConfirmBox({
     filled?: { text: string; onUndo: () => void } | null
     /** 押してよいときが分かる聞き方。★1 本見るごとに保存する人が「全部の行って何や。押したら全部終わったことになるんか」とやめた（2026-12-26 の模擬の人の試し） */
     question?: ReactNode
+    /**
+     * 機器点検だけのときの、総合点検の行（src/lib/bekki-bulk-good.ts の kikiOnlySogo）。
+     * ★「良」が残っていたら知らせる（していない点検に○が付いて出る）。勝手には消さず、ここで空欄に戻せる
+     */
+    sogo?: { blank: number; good: number; onClear: () => void } | null
 }) {
     // ★押したボタンは箱の中身ごと入れ替わる。焦点を箱に移し、続きから操作・読み上げできるようにする
     const boxRef = useRef<HTMLDivElement>(null)
@@ -89,6 +97,9 @@ export function BekkiConfirmBox({
                 <p className="mt-1 text-base">
                     良 {counts.good} 行・<Count label="否" value={counts.bad} />・<Count label="空欄" value={counts.blank} />
                 </p>
+                {sogo && sogo.blank > 0 && (
+                    <p className="mt-1 text-base"><span className="inline-block">総合点検の {sogo.blank} 行は、空欄のままです</span><span className="inline-block">（今回は機器点検）。</span></p>
+                )}
                 {!done && <p className="mt-1 text-base"><span className="inline-block">押しても、まだ提出されません。</span><span className="inline-block">あとで取り消せます。</span></p>}
             </div>
 
@@ -99,6 +110,7 @@ export function BekkiConfirmBox({
                             <button type="button" onClick={() => onGoRow?.(r.id)} className="no-3d flex min-h-12 w-full items-center gap-2 px-3 py-2 text-left">
                                 <span className="shrink-0 rounded bg-red-700 px-1.5 text-sm font-bold text-white">否</span>
                                 <span className="min-w-0 flex-1 text-base leading-snug">
+                                    {r.path && <span className="block text-sm">{r.path}</span>}
                                     <strong>{r.label}</strong>
                                     {r.text && <span className="ml-2 inline-block [overflow-wrap:anywhere]">{r.text}</span>}
                                     {r.missing.length > 0 && <span className="block text-[15px] font-semibold text-amber-800">空欄: {r.missing.join("・")}</span>}
@@ -108,6 +120,17 @@ export function BekkiConfirmBox({
                         </li>
                     ))}
                 </ul>
+            )}
+            {sogo && sogo.good > 0 && (
+                <div className="mt-3 rounded-lg border border-amber-500 bg-white p-3 text-slate-900">
+                    <p className="flex items-start gap-1.5 text-base">
+                        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+                        <span>今回は機器点検ですが、総合点検の <strong className="whitespace-nowrap">{sogo.good} 行に「良」</strong>が入っています。</span>
+                    </p>
+                    <button type="button" onClick={() => { sogo.onClear(); focusBox() }} className="mt-2 min-h-14 w-full rounded-lg border-2 border-slate-500 bg-white px-3 text-[17px] font-bold text-slate-900">
+                        総合点検の行を空欄に戻す
+                    </button>
+                </div>
             )}
             {/* ★fill を出す箱と filled の箱は同じ高さにする（下の「確かめました」が動かない） */}
             {filled && !notice && (
@@ -123,15 +146,14 @@ export function BekkiConfirmBox({
             )}
             {notice && (
                 <div className={`mt-3 ${fill ? "flex min-h-28 flex-col justify-center gap-2" : ""}`}>
-                    <div className="flex items-center justify-between gap-2">
-                        <p className="flex min-w-0 items-start gap-1.5 text-base">
+                    {/* ★行のどこを押しても動く。右端の「見る」だけだと 32×44px で、手袋では半分しか当たらなかった（2026-12-26・ずれを仮定して計算） */}
+                    <button type="button" onClick={notice.onPress} className="no-3d flex min-h-12 w-full items-center justify-between gap-2 text-left text-base">
+                        <span className="flex min-w-0 items-start gap-1.5">
                             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
                             <span>{notice.text}<span className="whitespace-nowrap">{notice.count}</span></span>
-                        </p>
-                        <button type="button" onClick={notice.onPress} className="inline-flex min-h-11 shrink-0 items-center text-base font-semibold underline underline-offset-4">
-                            {notice.action}
-                        </button>
-                    </div>
+                        </span>
+                        <span className="shrink-0 font-semibold underline underline-offset-4">{notice.action}</span>
+                    </button>
                     {fill && (
                         <button type="button" onClick={fill.onPress} className="min-h-14 w-full rounded-lg border-2 border-slate-500 bg-white px-3 text-[17px] font-bold text-slate-900">
                             {fill.action}

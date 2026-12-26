@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { countJudgments } from "@/lib/bekki-bulk-good"
+import { countJudgments, kikiOnlySogo } from "@/lib/bekki-bulk-good"
 import { confirmState, isJudgmentsDefaulted, judgmentsConfirmedFor } from "@/lib/bekki-default-good"
 import { formatJstShort, formatJstTime } from "@/lib/date-utils"
 
@@ -45,6 +45,26 @@ describe("良・否・空欄の行を数える", () => {
     })
 })
 
+describe("機器点検だけのときの、総合点検の行", () => {
+    const labels = ["外形", "表示", "総合点検（見出し行・通常入力不要）", "放水圧力", "放水量", "※試験"]
+    const sections = (...judgments: string[]) => [{ key: "page2_rows", labels, rows: judgments.map((judgment) => ({ judgment })), hiddenRow: (label: string) => label.startsWith("※") }]
+    const FORM = "別記様式第10"
+    it("空欄のままでよい行は、空欄に数えない（機器・総合なら数える）", () => {
+        const s = sections("良", "", "", "", "", "")
+        expect(countJudgments(s, FORM, "機器点検")).toEqual({ good: 1, bad: 0, blank: 1 })
+        expect(countJudgments(s, FORM, "機器・総合")).toEqual({ good: 1, bad: 0, blank: 3 })
+        expect(countJudgments(s, FORM, "")).toEqual({ good: 1, bad: 0, blank: 3 })
+    })
+    it("空欄の行と、残っている「良」を分けて数える（見出し・畳んでいる行は数えない・「否」は触らない）", () => {
+        expect(kikiOnlySogo(FORM, "機器点検", sections("良", "良", "", "良", "", "良"))).toEqual({ blank: 1, good: { page2_rows: [3] }, goodCount: 1 })
+        expect(kikiOnlySogo(FORM, "機器点検", sections("良", "良", "", "否", "", ""))).toEqual({ blank: 1, good: { page2_rows: [] }, goodCount: 0 })
+    })
+    it("総合点検もするとき・総合点検の行が無い様式は、何も言わない", () => {
+        expect(kikiOnlySogo(FORM, "機器・総合", sections("良", "良", "", "良", "", ""))).toBeNull()
+        expect(kikiOnlySogo("別記様式第13", "機器点検", [{ key: "page1_rows", labels: ["外形"], rows: [{ judgment: "" }] }])).toBeNull()
+    })
+})
+
 describe("時刻だけの表示", () => {
     it("日本時間で出す（0 時台も 00）", () => {
         expect(formatJstTime("2026-12-26T03:22:09Z")).toBe("12:22")
@@ -62,13 +82,14 @@ describe("時刻だけの表示", () => {
     })
 })
 
-describe("消火器の点検票だけが新しい形（ほかの様式は今までどおり）", () => {
+describe("消火器と共通ベースの 15 様式が新しい形（専用フォームの 7 様式は今までどおり）", () => {
     const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8")
     it("「行をさがす」を渡さない様式は「表へ移動」のまま", () => {
         const bar = read("src/components/form-action-bar.tsx")
         expect(bar).toMatch(/\{finder \? <RowFinderButton /)
         expect(bar).toContain('aria-label="表へ移動"')
-        expect(read("src/components/shokaki-bekki1-form.tsx")).toMatch(/<FormActionBar [^\n]*finder=\{finder\}/)
-        expect(read("src/components/bekki-result-form-base.tsx")).not.toContain("finder=")
+        for (const f of ["shokaki-bekki1-form", "bekki-result-form-base"]) expect(read(`src/components/${f}.tsx`), f).toMatch(/<FormActionBar [^\n]*finder=\{finder\}/)
+        const old = ["shokasen-bekki2", "sprinkler-bekki3", "water-spray-bekki4", "foam-bekki5", "inert-gas-bekki6", "halogen-bekki7", "powder-bekki8"]
+        for (const f of old) expect(read(`src/components/${f}-form.tsx`), f).not.toContain("finder=")
     })
 })

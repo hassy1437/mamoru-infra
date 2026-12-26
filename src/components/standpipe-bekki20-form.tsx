@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<StandpipeBekki20Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -110,7 +112,6 @@ export default function StandpipeBekki20Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="連結送水管点検票（別記様式20）"
             iframeTitle="連結送水管点検票（別記様式20）PDFプレビュー"
             apiPath="/api/generate-standpipe-bekki20-pdf"
             dbTable="inspection_standpipe_bekki20"

@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<FireWaterBekki17Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -48,7 +50,6 @@ export default function FireWaterBekki17Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="消防用水点検票（別記様式17）"
             iframeTitle="消防用水点検票（別記様式17）PDFプレビュー"
             apiPath="/api/generate-fire-water-bekki17-pdf"
             kikiOnly

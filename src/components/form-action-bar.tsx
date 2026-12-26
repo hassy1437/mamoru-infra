@@ -134,7 +134,8 @@ export default function FormActionBar({
                         {error}（押すと一番下に全文）
                     </button>
                 ) : finder ? (
-                    <div className={`flex items-center gap-1 text-sm text-slate-700 ${reminder || goal || next ? "-mb-1" : "mt-1"}`}>
+                    // ★右の字が無いときも同じ高さにする。「確かめました」を押すと右の字が消えて、上の「保存」が下へずれた（2026-12-26 の模擬の人の試し）
+                    <div className="-mb-1 flex min-h-11 items-center gap-1 text-sm text-slate-700">
                         <p role="status" className="min-w-0 truncate">{message ?? "入力は自動で保存されます"}</p>
                         {reminder && (
                             <button type="button" onClick={reminder.onPress} className="inline-flex min-h-11 shrink-0 items-center font-bold text-amber-800 underline underline-offset-4">

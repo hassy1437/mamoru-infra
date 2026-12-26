@@ -284,7 +284,7 @@ if (SELF_TEST) {
         console.log(`  陽性対照: ${label} → 検出`)
     }
     const wMutants = [
-        ["共通ベースのスマホの不良内容から候補が抜ける", "src/components/bekki-result-form-base.tsx", '                                            className="h-9 text-sm"\n                                            list={defectPhraseListId("bad", label)}\n', '                                            className="h-9 text-sm"\n', "src/components/bekki-result-form-base.tsx: 不良内容・措置内容の入力欄に候補"],
+        ["共通ベースのスマホの不良内容から候補が抜ける", "src/components/bekki-result-form-base.tsx", '                                                    list={defectPhraseListId("bad", label)}\n                                                    className="h-14 text-base"\n', '                                                    className="h-14 text-base"\n', "src/components/bekki-result-form-base.tsx: 不良内容・措置内容の入力欄に候補"],
         ["総括表の措置内容から候補が抜ける", "src/components/soukatsu-equipment-details.tsx", '                            list={defectPhraseListId("action", "", phrasePrefix)}\n', "", "src/components/soukatsu-equipment-details.tsx: 不良内容・措置内容の入力欄に候補"],
         ["専用フォーム（別記2）が datalist を描かない", "src/components/shokasen-bekki2-form.tsx", "            <DefectPhraseDatalists />\n", "", "src/components/shokasen-bekki2-form.tsx: 候補の datalist"],
         ["不良内容に措置内容の候補を付ける", "src/components/halogen-bekki7-form.tsx", 'list={defectPhraseListId("bad", label)}', 'list={defectPhraseListId("action", label)}', "src/components/halogen-bekki7-form.tsx: 不良内容と措置内容の候補が逆"],

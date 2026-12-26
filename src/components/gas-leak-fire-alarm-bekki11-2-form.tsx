@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<GasLeakFireAlarmBekki11_2Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -81,7 +83,6 @@ export default function GasLeakFireAlarmBekki11_2Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="ガス漏れ火災警報設備点検票（別記様式11の2）"
             iframeTitle="ガス漏れ火災警報設備点検票（別記様式11の2）PDFプレビュー"
             apiPath="/api/generate-gas-leak-fire-alarm-bekki11-2-pdf"
             dbTable="inspection_gas_leak_fire_alarm_bekki11_2"

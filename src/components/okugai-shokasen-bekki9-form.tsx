@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<OkugaiShokasenBekki9Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -100,13 +102,14 @@ const PAGE3_ITEMS = [
     "始動表示灯",
     "耐震措置",
     "総合点検（見出し行・通常入力不要）",
-    "加圧送水装置",
-    "表示・警報等",
-    "電動機の運転電流（Ａ）",
-    "運転状況",
-    "放水圧力（MPa）",
-    "放水量（L/min）",
-    "減圧のための措置",
+    // ★紙のとおり「ポンプ方式」を付ける。付いていないと、下の「高架水槽方式・圧力水槽方式」の同じ名前の行と取り違える（2026-12-26 の模擬の人の試し）
+    "ポンプ方式 / 起動性能等 / 加圧送水装置",
+    "ポンプ方式 / 起動性能等 / 表示・警報等",
+    "ポンプ方式 / 起動性能等 / 電動機の運転電流（Ａ）",
+    "ポンプ方式 / 起動性能等 / 運転状況",
+    "ポンプ方式 / 放水圧力（MPa）",
+    "ポンプ方式 / 放水量（L/min）",
+    "ポンプ方式 / 減圧のための措置",
     "高架水槽方式・圧力水槽方式 / 放水圧力（MPa）",
     "高架水槽方式・圧力水槽方式 / 放水量（L/min）",
     "高架水槽方式・圧力水槽方式 / 減圧のための措置",
@@ -116,7 +119,6 @@ export default function OkugaiShokasenBekki9Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="屋外消火栓設備点検票（別記様式9）"
             iframeTitle="屋外消火栓設備点検票（別記様式9）PDFプレビュー"
             apiPath="/api/generate-okugai-shokasen-bekki9-pdf"
             dbTable="inspection_okugai_shokasen_bekki9"
@@ -124,7 +126,8 @@ export default function OkugaiShokasenBekki9Form(props: Props) {
             sections={[
                 { key: "page1_rows", title: "（その1）機器点検", labels: PAGE1_ITEMS, currentValueRowIndex: 10 },
                 { key: "page2_rows", title: "（その2）機器点検", labels: PAGE2_ITEMS, pumpPerfRowIndex: 21 },
-                { key: "page3_rows", title: "（その3）総合点検", labels: PAGE3_ITEMS, hoseRowIndexes: [3] },
+                // ★紙のその3 は、上の 11 行が機器点検・見出しの下の 10 行が総合点検
+                { key: "page3_rows", title: "（その3）機器・総合点検", labels: PAGE3_ITEMS, hoseRowIndexes: [3] },
             ]}
             extraFieldsTitle="設備情報"
             extraFields={[

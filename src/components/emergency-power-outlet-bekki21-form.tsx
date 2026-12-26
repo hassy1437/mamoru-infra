@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<EmergencyPowerOutletBekki21Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -44,7 +46,6 @@ export default function EmergencyPowerOutletBekki21Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="非常コンセント設備点検票（別記様式21）"
             iframeTitle="非常コンセント設備点検票（別記様式21）PDFプレビュー"
             apiPath="/api/generate-emergency-power-outlet-bekki21-pdf"
             kikiOnly

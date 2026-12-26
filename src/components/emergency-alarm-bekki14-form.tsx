@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<EmergencyAlarmBekki14Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -103,7 +105,6 @@ export default function EmergencyAlarmBekki14Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="非常警報器具及び設備点検票（別記様式14）"
             iframeTitle="非常警報器具及び設備点検票（別記様式14）PDFプレビュー"
             apiPath="/api/generate-emergency-alarm-bekki14-pdf"
             dbTable="inspection_emergency_alarm_bekki14"

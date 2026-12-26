@@ -24,7 +24,7 @@ type NavProps = {
 }
 
 /** 「次へ」の行き先（次の様式・無ければ結果出力）。上のナビと下のナビ、点検票の「保存しました」の知らせで同じものを使う */
-export function forwardOf(soukatsuId: string, itiranId: string, currentStepId: ItiranInputStepId, equipmentTypes: unknown) {
+function forwardOf(soukatsuId: string, itiranId: string, currentStepId: ItiranInputStepId, equipmentTypes: unknown) {
     const hubHref = `/inspection/${soukatsuId}/itiran/${itiranId}`
     const nextStep = getNextItiranInputStep(currentStepId, equipmentTypes)
     return {
@@ -33,6 +33,12 @@ export function forwardOf(soukatsuId: string, itiranId: string, currentStepId: I
         forwardHref: nextStep ? buildItiranInputHref(nextStep, soukatsuId, itiranId) : `${hubHref}/output`,
         forwardLabel: nextStep ? getItiranInputNextLabel(nextStep) : "結果出力へ",
     }
+}
+
+/** 「保存しました」の知らせに出す「次へ」。★「（別記様式2）を入力」は省く（字が大きく、途中で折れて読みにくい） */
+export function nextFormOf(soukatsuId: string, itiranId: string, currentStepId: ItiranInputStepId, equipmentTypes: unknown) {
+    const { forwardHref, forwardLabel } = forwardOf(soukatsuId, itiranId, currentStepId, equipmentTypes)
+    return { href: forwardHref, label: forwardLabel.replace(/（別記様式[^）]*）を入力$/, "") }
 }
 
 // 23様式ページ共通ナビ（#4b）。個々のページのヘッダ（戻る/次へ/タイトル）を1箇所に集約する。

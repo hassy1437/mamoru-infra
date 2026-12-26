@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<EvacuationEquipmentBekki15Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -94,7 +96,6 @@ export default function EvacuationEquipmentBekki15Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="避難器具点検票（別記様式15）"
             iframeTitle="避難器具点検票（別記様式15）PDFプレビュー"
             apiPath="/api/generate-evacuation-equipment-bekki15-pdf"
             dbTable="inspection_evacuation_equipment_bekki15"

@@ -83,7 +83,8 @@ function wiring(pageFiles, formFiles) {
         if (!/useState\(normalizeBekkiWitnessForState\(bekkiWitnessInitial\(saved\.witness, initial\.witness\)\)\)/.test(s)) problems.push(`${f}: 立会者の初期値に総括表の立会者を使っていない`)
     }
     const base = formFiles[BASE] ?? ""
-    if (!/／ 立会者 \{witness\.trim\(\) \|\| "未入力"\}/.test(base)) problems.push(`${BASE}: 畳んだ基本情報の 1 行に立会者が出ていない（空のまま気づけない）`)
+    // ★2026-12-26 から、畳んだ札には空のときだけ「立会者は未入力です」を出す（入っている名前まで並べると長い）
+    if (!/\{!basicInfoOpen && \(!kikiOnly \|\| witness\.trim\(\) === ""\) && \(/.test(base) || !/witness\.trim\(\) === "" && "立会者は未入力です"/.test(base)) problems.push(`${BASE}: 畳んだ基本情報の 1 行に立会者が出ていない（空のまま気づけない）`)
     return problems
 }
 
@@ -116,7 +117,7 @@ if (SELF_TEST) {
         ["画面が equipment_results を読まない", { [P]: (s) => s.replace(", equipment_results\")", "\")") }, {}, "equipment_results を読んでいない"],
         ["画面が立会者を渡さない", { [P]: (s) => s.replace(/\n\s*witness: bekkiWitnessFromSoukatsu\(soukatsu\.equipment_results, CURRENT_STEP_ID\),/, "") }, {}, "立会者の初期値を渡していない"],
         ["フォームが保存の立会者だけを見る（直す前）", {}, { [F]: (s) => s.replace("bekkiWitnessInitial(saved.witness, initial.witness)", "coerceString(saved.witness)") }, "総括表の立会者を使っていない"],
-        ["畳んだ 1 行から立会者を外す", {}, { [BASE]: (s) => s.replace('／ 立会者 {witness.trim() || "未入力"}', "") }, "畳んだ基本情報の 1 行に立会者が出ていない"],
+        ["畳んだ 1 行から立会者を外す", {}, { [BASE]: (s) => s.replace(', witness.trim() === "" && "立会者は未入力です"', "") }, "畳んだ基本情報の 1 行に立会者が出ていない"],
     ]
     for (const [label, pm, fm, expect] of wireMutants) {
         const p2 = { ...pageFiles }, f2 = { ...formFiles }

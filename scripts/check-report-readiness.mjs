@@ -265,7 +265,11 @@ function wiring(src) {
     if (!/\{readinessBoxTitle\(mode\)\}/.test(src(BOX))) problems.push("確定前の確認の箱の見出しが readinessBoxTitle を使っていない（一覧の注記と言葉がずれる）")
     const base = src(BASE)
     if (!/useState\(\(\) => basicInfoBlank\.length > 0\)/.test(base)) problems.push("共通の別記フォーム: 基本情報が入っていても最初から開いている（判定表が下に押し出される）")
-    if ((base.match(/hidden=\{!basicInfoOpen\}/g) ?? []).length !== 3) problems.push("共通の別記フォーム: 基本情報の 3 段がそろって畳まれない")
+    // ★2026-12-26 から 1 つの札にまとめて畳む。基本情報の欄が札の外に出ていないか（中身の端から端まで）も見る
+    const basic = base.slice(base.indexOf('<CardContent id="bekki-basic-info" hidden={!basicInfoOpen}'))
+    const inside = basic.slice(0, basic.indexOf("</CardContent>"))
+    const setters = ["setFormName", "setLocation", "setFireManager", "setWitness", "changeInspectionType", "setPeriodStart", "setPeriodEnd", "setInspectorTel", "setInspectorName", "setInspectorCompany", "setInspectorAddress"]
+    if (!base.includes('<CardContent id="bekki-basic-info" hidden={!basicInfoOpen}') || setters.some((s) => !inside.includes(s))) problems.push("共通の別記フォーム: 基本情報がそろって畳まれない")
     return problems
 }
 
@@ -310,6 +314,7 @@ if (SELF_TEST) {
             return s.replace(block[0], "").replace(/\n(\s*)<\/div>\n(\s*)\)\n\}\s*$/, `${block[0]}\n$1</div>\n$2)\n}\n`)
         }, "並びが"],
         ["基本情報を畳まない", swap(BASE, "useState(() => basicInfoBlank.length > 0)", "useState(() => true)"), "最初から開いている"],
+        ["基本情報の札を畳まない", swap(BASE, '<CardContent id="bekki-basic-info" hidden={!basicInfoOpen}', '<CardContent id="bekki-basic-info"'), "そろって畳まれない"],
         ["点滅を止めない（animate-pulse に戻す）", swap(BOX, "attention-blink", "motion-safe:animate-pulse attention-blink"), "点滅が止まらない"],
         ["点滅をずっと続ける（infinite）", swap("src/app/globals.css", "animation: attention-blink 1.2s ease-in-out 4;", "animation: attention-blink 1.2s ease-in-out infinite;"), "回数で止まらない"],
         ["総括表の判定の食い違いを見ない", swap(LIB, "if (judgmentMismatch.length) {", "if (false) {"), "総括表で「良」・点検票に「否」"],

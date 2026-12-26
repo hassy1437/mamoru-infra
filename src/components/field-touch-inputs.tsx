@@ -13,19 +13,31 @@ import { defectPhraseGroupOf, defectPhrasesOf } from "@/lib/defect-phrases"
  *   ふだんは畳んでおき、押しても開くだけにする（外れても中身が変わらない）。字を打つ欄は、押すだけで入る形を先に置く。
  */
 
-/** その行の種類（畳んだ形）。押すと、良・否の下に KindGrid が開く */
-export function KindFoldButton({ label, text, open, onPress }: { label: string; text: string; open: boolean; onPress: () => void }) {
+/**
+ * その行の種類（畳んだ形）。押すと、良・否の下に KindGrid が開く。
+ * ★消火器のほかの様式では「種別・容量等の内容」の欄を畳むのに使う（what・clip を渡す）
+ */
+export function KindFoldButton({ label, text, open, onPress, what = "消火器の種類", clip = false }: {
+    label: string
+    text: string
+    open: boolean
+    onPress: () => void
+    /** 読み上げ用（何を開くボタンか） */
+    what?: string
+    /** 長い中身は途中で切る（行の名前を押しつぶさない。全部は開けば読める） */
+    clip?: boolean
+}) {
     const Icon = open ? ChevronUp : ChevronDown
     return (
         <button
             type="button"
             aria-expanded={open}
-            aria-label={`${label} の消火器の種類 ${text}`}
+            aria-label={`${label} の${what} ${text}`}
             onClick={onPress}
             className="-my-1.5 -mr-1 inline-flex min-h-12 shrink-0 items-center gap-0.5 rounded-md px-2 text-[15px] text-slate-700"
         >
-            <span className="border-b border-slate-400">{text}</span>
-            <Icon className="h-4 w-4" aria-hidden="true" />
+            <span className={`border-b border-slate-400 ${clip ? "max-w-36 truncate" : ""}`}>{text}</span>
+            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         </button>
     )
 }

@@ -2,7 +2,7 @@
 import { notFound } from "next/navigation"
 import EvacuationEquipmentBekki15Form from "@/components/evacuation-equipment-bekki15-form"
 import { hasItiranInputStep, type ItiranInputStepId } from "@/lib/itiran-input-flow"
-import ItiranFormNav, { ItiranFormNavBottom } from "@/components/itiran-form-nav"
+import ItiranFormNav, { ItiranFormNavBottom, nextFormOf } from "@/components/itiran-form-nav"
 import { bekkiInspectorInitial } from "@/lib/inspector-helpers"
 import { bekkiWitnessFromSoukatsu } from "@/lib/bekki-witness"
 
@@ -56,6 +56,7 @@ export default async function EvacuationEquipmentBekki15Page({
         <main className="min-h-screen bg-canvas py-4 md:py-8">
             <div className="max-w-6xl mx-auto px-4">
                 <ItiranFormNav
+                    brief
                     soukatsuId={id}
                     itiranId={itiranId}
                     currentStepId={CURRENT_STEP_ID}
@@ -81,9 +82,11 @@ export default async function EvacuationEquipmentBekki15Page({
                     propertyId={soukatsu.property_id}
                     savedPayload={(saved?.payload as Record<string, unknown> | null) ?? null}
                     savedUpdatedAt={saved?.updated_at ?? null}
+                    next={nextFormOf(id, itiranId, CURRENT_STEP_ID, property?.equipment_types)}
                 />
                 {/* いちばん下にも「次へ」（録音 102） */}
                 <ItiranFormNavBottom
+                    brief
                     soukatsuId={id}
                     itiranId={itiranId}
                     currentStepId={CURRENT_STEP_ID}

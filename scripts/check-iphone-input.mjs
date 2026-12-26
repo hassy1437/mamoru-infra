@@ -136,7 +136,7 @@ function check(files) {
     if (backLinks.length < 2 || backLinks.some((c) => !/\bmin-h-11\b/.test(c))) problems.push(`${NAV}: 「← 点検票の一覧に戻る」が 44px 未満（上・下）`)
     if (!/className=\{`inline-flex min-h-11 md:min-h-0 items-center gap-1 px-3 py-1\.5 text-xs font-medium rounded-full/.test(files[SOUKATSU_RESULT])) problems.push(`${SOUKATSU_RESULT}: 総括表の「指摘なし・要改善」がスマホで 44px 未満`)
     for (const f of [SOUKATSU, SOUKATSU_EDIT]) if (!/<EquipmentResultButtons\n/.test(files[f])) problems.push(`${f}: 総括表の「指摘なし・要改善」が共有のボタン（44px）を使っていない`)
-    if (!/<label key=\{opt\.value\} className="inline-flex min-h-11 md:min-h-8 /.test(files[CHOICE])) problems.push(`${CHOICE}: 選ぶ欄（専用・兼用など）がスマホで 44px 未満`)
+    if (!/<label key=\{opt\.value\} className=\{`inline-flex [^`]*\$\{tall \? "min-h-14 [^"]*" : "min-h-11 [^"]*"\} md:min-h-8`\}/.test(files[CHOICE])) problems.push(`${CHOICE}: 選ぶ欄（専用・兼用など）がスマホで 44px 未満`)
     // 8. 英数字の欄
     for (const [f, re, label] of [[DEVICE, /<Input \{\.\.\.CODE_INPUT_PROPS\} placeholder="型式"/g, "測定機器の型式"], [LICENSE, /<Input \{\.\.\.CODE_INPUT_PROPS\}[^\n]*placeholder="交付番号"/g, "交付番号"]]) {
         if ((files[f].match(re) ?? []).length < 2) problems.push(`${f}: ${label}の欄で自動の大文字・修正を切っていない`)

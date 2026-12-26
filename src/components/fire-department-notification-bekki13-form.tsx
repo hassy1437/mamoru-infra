@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<FireDepartmentNotificationBekki13Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -96,7 +98,6 @@ export default function FireDepartmentNotificationBekki13Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="消防機関へ通報する火災報知設備点検票（別記様式13）"
             iframeTitle="消防機関へ通報する火災報知設備点検票（別記様式13）PDFプレビュー"
             apiPath="/api/generate-fire-department-notification-bekki13-pdf"
             kikiOnly

@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<GuidanceLightsSignsBekki16Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -63,7 +65,6 @@ export default function GuidanceLightsSignsBekki16Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="誘導灯及び誘導標識点検票（別記様式16）"
             iframeTitle="誘導灯及び誘導標識点検票（別記様式16）PDFプレビュー"
             apiPath="/api/generate-guidance-lights-signs-bekki16-pdf"
             kikiOnly

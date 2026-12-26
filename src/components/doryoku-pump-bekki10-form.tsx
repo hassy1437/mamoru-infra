@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<DoryokuPumpBekki10Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -79,7 +81,6 @@ export default function DoryokuPumpBekki10Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="動力消防ポンプ設備点検票（別記様式10）"
             iframeTitle="動力消防ポンプ設備点検票（別記様式10）PDFプレビュー"
             apiPath="/api/generate-doryoku-pump-bekki10-pdf"
             dbTable="inspection_doryoku_pump_bekki10"

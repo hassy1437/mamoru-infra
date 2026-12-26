@@ -12,11 +12,14 @@ export function BekkiChoiceCheckboxes({
     value,
     onChange,
     ariaLabel,
+    tall = false,
 }: {
     row: ChoiceRow
     value: string
     onChange: (next: string) => void
     ariaLabel: string
+    /** スマホで大きくする（手袋の親指で押す現場向け・2026-12-26） */
+    tall?: boolean
 }) {
     const selected = selectedChoices(value, row)
     const stray = unmatchedChoiceText(value, row)
@@ -24,10 +27,10 @@ export function BekkiChoiceCheckboxes({
         <div role="group" aria-label={ariaLabel} className="space-y-1">
             <div className="flex flex-wrap gap-x-3 gap-y-1">
                 {row.options.map((opt) => (
-                    <label key={opt.value} className="inline-flex min-h-11 md:min-h-8 cursor-pointer items-center gap-1.5 text-sm">
+                    <label key={opt.value} className={`inline-flex cursor-pointer items-center ${tall ? "min-h-14 gap-2.5 pr-2 text-base" : "min-h-11 gap-1.5 text-sm"} md:min-h-8`}>
                         <input
                             type="checkbox"
-                            className="h-4 w-4"
+                            className={tall ? "h-6 w-6" : "h-4 w-4"}
                             checked={selected.includes(opt.value)}
                             onChange={() => onChange(toggleChoice(value, row, opt.value))}
                         />

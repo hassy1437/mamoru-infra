@@ -244,12 +244,15 @@ function wiring({ lib }, { forms, base, button }) {
         if (b < 0 || (c >= 0 && c < b)) problems.push(`${name}: 「この様式の空欄をすべて良にする」が様式の頭（最初のカードより前）に無い`)
     }
     // 共通ベース（15 様式）
-    if (!base.includes("form={bekkiFormNameOfApiRoute(apiPath) ?? apiPath}")) problems.push("共通ベース: 様式名を apiPath から渡していない")
+    // ★2026-12-26 から、案内・表ごとのボタン・最後の確かめが同じ表の束（judgmentSections）を使う
+    if (!base.includes("const form = bekkiFormNameOfApiRoute(apiPath) ?? apiPath\n") || !base.includes("                form={form}\n")) problems.push("共通ベース: 様式名を apiPath から渡していない")
     // ★共通ベースは「機器」だけの様式で「機器点検」に固めた値（shownInspectionType）を渡す（2026-11-12・定期テスト 第7回 60）
     if (!base.includes("inspectionType={shownInspectionType}")) problems.push("共通ベース: 点検種別を渡していない（機器点検だけでも総合点検の行に入る）")
-    if (!base.includes("hiddenRow: s.hiddenRow")) problems.push("共通ベース: 畳んだ行（hiddenRow）を渡していない（見ていない行に○が付く）")
-    if (!/sections=\{sections\.map\(\(s\) => \(\{ key: s\.key, labels: s\.labels, rows: rowsByKey\[s\.key\]/.test(base)) problems.push("共通ベース: 全部の表を渡していない")
+    if (!base.includes("hiddenRow: (label: string, idx: number) => s.hiddenRow?.(label, idx, extraFieldValues) ?? false }))")) problems.push("共通ベース: 畳んだ行（hiddenRow）を渡していない（見ていない行に○が付く）")
+    if (!/const judgmentSections = sections\.map\(\(s\) => \(\{ key: s\.key, labels: s\.labels, rows: rowsByKey\[s\.key\]/.test(base) || !base.includes("                sections={judgmentSections}\n")) problems.push("共通ベース: 全部の表を渡していない")
     if (!/for \(const section of sections\) next\[section\.key\] = applyBulkGood\(prev\[section\.key\], targets\[section\.key\]\)/.test(base)) problems.push("共通ベース: 全部の表に適用していない")
+    // ★表ごとのボタンも同じ決まり（機器点検だけのときの総合点検の行・畳んだ行・見出し行に入れない）
+    if (!base.includes("const planOfTable = (key: BekkiPageRowsKey) => planBulkGood(form, shownInspectionType, judgmentSections.filter((s) => s.key === key))")) problems.push("共通ベース: 表ごとのボタンが、様式全体と同じ決まり（planBulkGood）を使っていない")
     atTop("共通ベース", base)
 
     let n = 0
@@ -327,7 +330,8 @@ if (SELF_TEST) {
         ["専用フォーム（別記7）が点検種別を渡さない", halogen, "                inspectionType={inspectionType}\n", "", `${halogen}: 点検種別を渡していない`],
         ["専用フォーム（別記7）がその4 の表を渡さない", halogen, '                    { key: "page4_rows", labels: PAGE4_ITEMS, rows: page4Rows },\n', "", `${halogen}: その4 の表を渡していない`],
         ["専用フォーム（別記7）からボタンが消える", halogen, "<BekkiBulkGoodButton", "<SomethingElse", `${halogen}: 「この様式の空欄をすべて良にする」が無い`],
-        ["共通ベースが畳んだ行を渡さない", BASE, ", hiddenRow: s.hiddenRow", "", "共通ベース: 畳んだ行"],
+        ["共通ベースが畳んだ行を渡さない", BASE, ", hiddenRow: (label: string, idx: number) => s.hiddenRow?.(label, idx, extraFieldValues) ?? false", "", "共通ベース: 畳んだ行"],
+        ["共通ベースの表ごとのボタンが、点検種別を見ない", BASE, "planBulkGood(form, shownInspectionType, judgmentSections.filter", "planBulkGood(form, null, judgmentSections.filter", "共通ベース: 表ごとのボタン"],
     ]
     for (const [label, file, from, to, expect] of wmut) {
         // ★改行をそろえてから差し替える（上の lib と同じ・Windows の取り出しは CRLF）

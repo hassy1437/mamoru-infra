@@ -1,6 +1,6 @@
 "use client"
 
-import type { RefObject } from "react"
+import { Fragment, type RefObject } from "react"
 import { Search, X } from "lucide-react"
 import { WRAP_CLS, bindLabelBreaks } from "@/components/row-label"
 
@@ -8,7 +8,9 @@ export type FinderItem = {
     /** 移る先の要素の id */
     id: string
     label: string
-    /** 行の判定。表の行でないもの（備考・写真など）は渡さない */
+    /** 名前の前置き（「加圧送水装置 / 起動装置」など）。同じ前置きの行は、小さな見出しでまとめる */
+    path?: string
+    /** 行の判定。表の行でないもの（備考・写真など）と、空欄のままでよい行は渡さない */
     judgment?: string
 }
 export type FinderGroup = { title?: string; items: FinderItem[] }
@@ -50,8 +52,22 @@ export function RowFinderButton({ sheetRef }: { sheetRef: RefObject<HTMLDialogEl
     )
 }
 
+/** 続いている同じ前置きの行をまとめる（前置きを渡さない様式は、今までどおり 1 つの並び） */
+const chunksOf = (items: readonly FinderItem[]) =>
+    items.reduce<{ path?: string; items: FinderItem[] }[]>((out, item) => {
+        const last = out.at(-1)
+        if (last && last.path === item.path) last.items.push(item)
+        else out.push({ path: item.path, items: [item] })
+        return out
+    }, [])
+
 /** ★帯の外に置く（帯は backdrop-blur が付いていて、中の固定の要素の基準が帯になるおそれがある） */
-export function RowFinderSheet({ sheetRef, groups }: { sheetRef: RefObject<HTMLDialogElement | null>; groups: readonly FinderGroup[] }) {
+export function RowFinderSheet({ sheetRef, groups, title = "行をさがす", lead = "押すと、そこへ移ります。" }: {
+    sheetRef: RefObject<HTMLDialogElement | null>
+    groups: readonly FinderGroup[]
+    title?: string
+    lead?: string
+}) {
     const pick = (id: string) => {
         sheetRef.current?.close()
         jumpTo(id)
@@ -62,32 +78,39 @@ export function RowFinderSheet({ sheetRef, groups }: { sheetRef: RefObject<HTMLD
     return (
         <dialog
             ref={sheetRef}
-            aria-label="行をさがす"
+            aria-label={title}
             // ★暗い所（シートの外）を押しても閉じる
             onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close() }}
-            className="fixed inset-x-0 bottom-0 top-14 m-0 h-auto max-h-none w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-slate-50 p-0 text-slate-900 backdrop:bg-slate-900/50 open:flex"
+            className="fixed inset-x-0 bottom-0 top-14 m-0 h-auto max-h-none w-full max-w-none flex-col sm:mx-auto sm:max-w-2xl overflow-hidden rounded-t-2xl bg-slate-50 p-0 text-slate-900 backdrop:bg-slate-900/50 open:flex"
         >
             <div className="flex shrink-0 flex-wrap items-baseline gap-x-3 border-b border-slate-200 px-4 py-2.5">
-                <h2 className="text-xl font-bold">行をさがす</h2>
-                <p className="text-[15px] text-slate-700">押すと、そこへ移ります。</p>
+                <h2 className="text-xl font-bold">{title}</h2>
+                <p className="text-[15px] text-slate-700">{lead}</p>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-1">
                 {shown.map((group, i) => (
                     <section key={group.title ?? i} className={`mt-2 ${!group.title && i > 0 ? "border-t border-slate-200 pt-3" : ""}`}>
                         {group.title && <h3 className="pb-1.5 pt-2 text-[15px] font-bold text-slate-700">{group.title}</h3>}
-                        <div className="grid grid-cols-2 gap-2">
-                            {group.items.map((item) => (
-                                <button
-                                    key={item.id}
-                                    type="button"
-                                    onClick={() => pick(item.id)}
-                                    className="no-3d relative flex min-h-14 items-center before:absolute before:-inset-1 before:content-[''] justify-between gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-left text-base font-semibold leading-tight active:bg-slate-100"
-                                >
-                                    <span className={`min-w-0 ${WRAP_CLS}`}>{bindLabelBreaks(item.label)}</span>
-                                    {item.judgment !== undefined && <JudgmentMark judgment={item.judgment} />}
-                                </button>
-                            ))}
-                        </div>
+                        {chunksOf(group.items).map((chunk, c) => (
+                            <Fragment key={chunk.items[0].id}>
+                                {chunk.path
+                                    ? <h4 className={`pb-1.5 text-[15px] leading-snug text-slate-700 ${WRAP_CLS} ${c > 0 ? "pt-4" : ""}`}>{bindLabelBreaks(chunk.path)}</h4>
+                                    : c > 0 && <div className="mb-3 mt-4 border-t border-slate-300" />}
+                                <div className="grid grid-cols-2 gap-2">
+                                    {chunk.items.map((item) => (
+                                        <button
+                                            key={item.id}
+                                            type="button"
+                                            onClick={() => pick(item.id)}
+                                            className="no-3d relative flex min-h-14 items-center before:absolute before:-inset-1 before:content-[''] justify-between gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-left text-base font-semibold leading-tight active:bg-slate-100"
+                                        >
+                                            <span className={`min-w-0 ${WRAP_CLS}`}>{bindLabelBreaks(item.label)}</span>
+                                            {item.judgment !== undefined && <JudgmentMark judgment={item.judgment} />}
+                                        </button>
+                                    ))}
+                                </div>
+                            </Fragment>
+                        ))}
                     </section>
                 ))}
             </div>

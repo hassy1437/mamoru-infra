@@ -13,13 +13,13 @@ import { Input } from "@/components/ui/input"
 import { BekkiInspectionTypeInput } from "@/components/bekki-inspection-type-input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { AlertTriangle, CheckCheck, ChevronDown, Eye, FileDown, Loader2, Save, WifiOff } from "lucide-react"
 import { toast } from "sonner"
 import { friendlyError } from "@/lib/error-messages"
 import { useFormDraft } from "@/hooks/use-form-draft"
-import { NOT_SAVED_ANYWHERE, savedOnDeviceText } from "@/lib/draft-messages"
-import { toDateInputValue, formatJstDateTime } from "@/lib/date-utils"
+import { NOT_SAVED_ANYWHERE, SAVED_ON_DEVICE_SHORT } from "@/lib/draft-messages"
+import { toDateInputValue, formatJstShort, formatJstTime } from "@/lib/date-utils"
 import { BEKKI_KIKI_ONLY_INSPECTION_TYPE, bekkiInspectionTypeDefault } from "@/lib/bekki-inspection-type"
 import {
     resolveDeviceTable,
@@ -45,9 +45,16 @@ import { PDF_FIT_FRAGMENT, openInAppPdfPreview, prefersInAppPdfViewer } from "@/
 
 import { hydrateRows, type BekkiRowState } from "@/lib/bekki-row-state"
 import { soukatsuPdfGate } from "@/lib/pdf-gate-client"
-import { applyBulkGood, bekkiFormNameOfApiRoute } from "@/lib/bekki-bulk-good"
-import { BekkiBulkGoodButton } from "@/components/bekki-bulk-good-button"
-import { isJudgmentsDefaulted } from "@/lib/bekki-default-good"
+import { applyBulkGood, bekkiFormNameOfApiRoute, countJudgments, isKikiOnlyInspection, kikiOnlySogo, planBulkGood, sogoRowIndexes } from "@/lib/bekki-bulk-good"
+import { BekkiBulkGoodButton, fillBlanksWithGood } from "@/components/bekki-bulk-good-button"
+import { BekkiConfirmBox, CONFIRM_BOX_ID, type BadRow } from "@/components/bekki-confirm-box"
+import { confirmState, isJudgmentsDefaulted, judgmentsConfirmedFor } from "@/lib/bekki-default-good"
+import { isContentShown, isUnitRow } from "@/lib/bekki-content-rows"
+import { splitRowName } from "@/lib/bekki-row-name"
+import { DefectPhraseButtons, KindFoldButton, OptionalField, useOpenKindRows } from "@/components/field-touch-inputs"
+import { RowFinderSheet, jumpTo, type FinderGroup } from "@/components/row-finder"
+import { SaveNotice, type SaveNoticeInfo } from "@/components/save-notice"
+import { useReturnToRow } from "@/hooks/use-return-to-row"
 import { defectPhraseListId } from "@/lib/defect-phrases"
 import { DefectPhraseDatalists } from "@/components/defect-phrase-datalists"
 import { BekkiChoiceCheckboxes } from "@/components/bekki-choice-checkboxes"
@@ -71,6 +78,8 @@ export type BekkiPageRowsKey = "page1_rows" | "page2_rows" | "page3_rows" | "pag
 export type BekkiBasePayload = {
     /** ★判定が初期値（良）のままか（2026-10-20・録音 102・src/lib/bekki-default-good.ts） */
     judgments_defaulted?: boolean
+    /** 「確かめました」を押した点検の ID（2026-12-26・src/lib/bekki-default-good.ts） */
+    judgments_confirmed_for?: string | null
     form_name: string
     fire_manager: string
     witness: string
@@ -119,8 +128,9 @@ type SectionConfig = {
      *   選択肢の欄 / BEKKI_ROW_NOTES も別の行に付く（サイレントなデータ破壊）。
      *   ＝ 行数と idx は従来どおりのまま、描画だけを飛ばす。
      *   未指定なら全行を描く（既存16様式の挙動は変わらない）。
+     * ★extraFields は画面の今の設備情報（保存済みの値ではない）。PDF は今の値で行を消すので、画面もそろえる
      */
-    hiddenRow?: (label: string, idx: number) => boolean
+    hiddenRow?: (label: string, idx: number, extraFields: Record<string, string>) => boolean
     /** hiddenRow で実際に行を隠したときだけ、セクション見出しの下に出す説明。 */
     hiddenRowNotice?: string
 }
@@ -150,7 +160,6 @@ type ExtraFieldConfig = {
 const isExtraChecked = (value: string | undefined): boolean => value === "1"
 
 interface Props {
-    title: string
     iframeTitle: string
     apiPath: string
     dbTable: string
@@ -195,6 +204,8 @@ interface Props {
      * ★選ぶ欄を出さず「機器点検」に固める（総括表が総合点検でも・定期テスト 第7回 60）
      */
     kikiOnly?: boolean
+    /** 次の点検票（無ければ結果出力）。「保存しました」の知らせに出す */
+    next: { href: string; label: string }
 }
 
 
@@ -208,15 +219,18 @@ const createEmptyDevice = (): BekkiDeviceState => ({
 const coerceString = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback)
 
 
-const formatSavedAt = (value?: string | null) => {
-    if (!value) return null
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return null
-    return formatJstDateTime(date)
+/** 「保存済み 16:04」。読めなければ null */
+const savedLabel = (value?: string | null) => {
+    const at = value ? formatJstShort(value) : ""
+    return at ? `保存済み ${at}` : null
 }
 
+const rowId = (key: BekkiPageRowsKey, idx: number) => `row-${key}-${idx}`
+
+/** 「種別・容量等の内容」の欄（2〜3 個に分かれる行がある） */
+type ContentField = { field: keyof BekkiRowState; name: string; inputMode?: "decimal" | "numeric" }
+
 export default function BekkiResultFormBase({
-    title,
     apiPath,
     dbTable,
     downloadFilenamePrefix,
@@ -233,6 +247,7 @@ export default function BekkiResultFormBase({
     notesRows = 4,
     deviceTable = "plain",
     kikiOnly = false,
+    next,
 }: Props) {
     const saved = savedPayload ?? {}
 
@@ -285,18 +300,34 @@ export default function BekkiResultFormBase({
 
     // ★判定の初期値「良」（2026-10-20・録音 102）。新しい様式は開いたときにボタンの部品が入れ、印を立てる
     const [judgmentsDefaulted, setJudgmentsDefaulted] = useState(() => isJudgmentsDefaulted(saved))
+    // ★「確かめました」の記録（決まりは src/lib/bekki-default-good.ts の confirmState）
+    const [confirmedFor, setConfirmedFor] = useState(() => judgmentsConfirmedFor(saved))
+    const confirmation = confirmState(judgmentsDefaulted, confirmedFor, itiranId)
+    const markConfirmed = () => { setJudgmentsDefaulted(false); setConfirmedFor(itiranId) }
+    /** 見ていない行・空欄の行ができたとき、取り消したとき。「初期値のまま」に戻す（出力前の確認にも出る） */
+    const markUnconfirmed = () => { setJudgmentsDefaulted(true); setConfirmedFor(null) }
 
     const [saving, setSaving] = useState(false)
     const [loadingPreview, setLoadingPreview] = useState(false)
     const [loadingDownload, setLoadingDownload] = useState(false)
     const [error, setError] = useState<string | null>(null)
-    const [saveMessage, setSaveMessage] = useState<string | null>(
-        formatSavedAt(savedUpdatedAt) ? `最終保存: ${formatSavedAt(savedUpdatedAt)}` : null,
-    )
-
+    const [saveMessage, setSaveMessage] = useState<string | null>(savedLabel(savedUpdatedAt))
+    /** 「保存」を押したときの大きな知らせ */
+    const [saveNotice, setSaveNotice] = useState<SaveNoticeInfo | null>(null)
+    const closeSaveNotice = useCallback(() => setSaveNotice(null), [])
+    /** 帯の「確かめました」の知らせ・「次へ進む」を出すか（新しく開いて、まだ保存していないうちは出さない） */
+    const [remind, setRemind] = useState(savedPayload != null)
+    /** 端末にだけあって、まだ送れていないか（圏外では次の画面が開かず行き止まりになるので、「次へ進む」を出さない） */
+    const [unsent, setUnsent] = useState(false)
+    /** 前に書いたものが入っているか（案内の文を替える） */
+    const [resumed, setResumed] = useState(savedPayload != null)
+    /** 端末の控えを見終わったか（読み直しのあと、最後に触った行へ戻すのはそのあと） */
+    const [restored, setRestored] = useState(false)
+    useReturnToRow(restored)
 
     const payload = useMemo<BekkiBasePayload>(() => ({
         judgments_defaulted: judgmentsDefaulted,
+        judgments_confirmed_for: confirmedFor,
         form_name: formName,
         fire_manager: fireManager,
         witness: normalizeBekkiWitnessForPayload(witness),
@@ -319,6 +350,7 @@ export default function BekkiResultFormBase({
         page3_rows: rowsByKey.page3_rows,
         page4_rows: rowsByKey.page4_rows,
     }), [
+        confirmedFor,
         deviceTableRows,
         extraFieldValues,
         fireManager,
@@ -356,18 +388,19 @@ export default function BekkiResultFormBase({
             toast.error(msg)
             return false
         }
-        if (result.where === "device") setSaveMessage(savedOnDeviceText())
-        if (result.where === "server") {
-            setSaveMessage(`保存しました: ${formatJstDateTime(new Date())}`)
-            toast.success("保存しました")
-        }
+        setUnsent(result.where === "device")
+        if (result.where === "device") setSaveMessage(SAVED_ON_DEVICE_SHORT)
+        if (result.where === "server") setSaveMessage(`保存済み ${formatJstTime(new Date())}`)
         return result.where
     }, [dbTable, save])
 
     const handleSave = useCallback(async () => {
         setSaving(true)
-        await persistDraft()
+        setSaveNotice(null)
+        const where = await persistDraft()
         setSaving(false)
+        setRemind(true)
+        if (where === "server" || where === "device") setSaveNotice({ at: Date.now(), where })
     }, [persistDraft])
 
     const generatePdfBlob = useCallback(async () => {
@@ -457,7 +490,7 @@ export default function BekkiResultFormBase({
     useEffect(() => { persistDraftRef.current = persistDraft }, [persistDraft])
 
     // 自動保存: 入力が止まって 5 秒後と、別のアプリに切り替えた瞬間（src/hooks/use-auto-save.ts）
-    useAutoSave(payload, () => persistDraftRef.current(false), () => setSaveMessage(`自動保存済み: ${formatJstDateTime(new Date())}`))
+    useAutoSave(payload, () => persistDraftRef.current(false), () => setSaveMessage(`自動保存済み ${formatJstTime(new Date())}`))
 
     // 復元完了フラグ: 復元前の自動保存（StrictMode の擬似アンマウントや復元前の離脱）で
     // 新しいローカル下書きをサーバー初期値で上書きしないためのガード。
@@ -478,6 +511,7 @@ export default function BekkiResultFormBase({
                 if (!draft) return
                 const p = draft.payload
                 setJudgmentsDefaulted(isJudgmentsDefaulted(p))
+                setConfirmedFor(judgmentsConfirmedFor(p))
                 setFormName(coerceString(p.form_name, initial.building_name ?? ""))
                 setFireManager(coerceString(p.fire_manager, initial.fire_manager_name ?? ""))
                 setWitness(normalizeBekkiWitnessForState(coerceString(p.witness)))
@@ -499,386 +533,436 @@ export default function BekkiResultFormBase({
                     }
                     return next
                 })
-                setSaveMessage(draft.unsent ? "オフラインの下書きを復元しました" : `最終保存: ${formatSavedAt(draft.savedAt)}`)
+                setResumed(true)
+                setUnsent(draft.unsent)
+                setSaveMessage(draft.unsent ? "オフラインの下書きを復元しました" : savedLabel(draft.savedAt))
             } finally {
-                if (!cancelled) restoreReadyRef.current = true
+                if (!cancelled) { restoreReadyRef.current = true; setRestored(true) }
             }
-        }).catch(() => { if (!cancelled) restoreReadyRef.current = true })
+        }).catch(() => { if (!cancelled) { restoreReadyRef.current = true; setRestored(true) } })
         return () => { cancelled = true }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
-
+    const form = bekkiFormNameOfApiRoute(apiPath) ?? apiPath
+    // ★畳む行（hiddenRow）は、画面の今の設備情報で決める（PDF も今の値で行を消す）
+    const judgmentSections = sections.map((s) => ({ key: s.key, labels: s.labels, rows: rowsByKey[s.key], hiddenRow: (label: string, idx: number) => s.hiddenRow?.(label, idx, extraFieldValues) ?? false }))
+    /** 総合点検の行（表ごとの添字）。★機器点検だけのときは空欄のままでよいので、空欄として数えない・知らせない */
+    const sogoRows = Object.fromEntries(sections.map((s) => [s.key, sogoRowIndexes(form, s.key, s.labels)]))
+    const sogo = kikiOnlySogo(form, shownInspectionType, judgmentSections)
+    /** 空欄のままでよい行か */
+    const mayStayBlank = (key: BekkiPageRowsKey, idx: number) => sogo !== null && sogoRows[key].has(idx)
 
     const updateRowField = (key: BekkiPageRowsKey, index: number, field: keyof BekkiRowState, value: string) => {
         setRowsByKey((prev) => ({
             ...prev,
             [key]: prev[key].map((row, i) => (i === index ? changeRowField(row, field, value) : row)),
         }))
+        // ★確かめたあとに空欄に戻したら、確かめ済みを外す（押し間違いで空いた行が「確かめ済み」のまま紙に出ない）
+        if (field === "judgment" && value === "" && confirmation === "done" && !mayStayBlank(key, index)) {
+            markUnconfirmed()
+            setRemind(true)
+        }
+    }
+
+    /** ★確かめたあとで見直す行ができたら、確かめ済みを外す。人が欄を変えたときだけ（端末の控えを戻したときは外さない） */
+    const unconfirmIf = (needsReview: boolean) => {
+        if (!needsReview || confirmation !== "done") return
+        markUnconfirmed()
+        setRemind(true)
+    }
+    const changeInspectionType = (next: string) => {
+        setInspectionType(next)
+        // ★機器点検に変えて、総合点検の行に「良」が残るときも外す（していない点検に○が付く。知らせは確かめの箱にあるので、帯から行けるようにする）
+        const goodLeft = kikiOnlySogo(form, next, judgmentSections)?.goodCount ?? 0
+        unconfirmIf(sogo === null ? goodLeft > 0 : !isKikiOnlyInspection(next))
+    }
+    const changeExtraField = (key: string, value: string) => {
+        const next = { ...extraFieldValues, [key]: value }
+        setExtraFieldValues((prev) => ({ ...prev, [key]: value }))
+        unconfirmIf(sections.some((s) => s.labels.some((l, i) => s.hiddenRow?.(l, i, extraFieldValues) && !s.hiddenRow(l, i, next))))
+    }
+    /** 機器点検だけなのに総合点検の行に残っている「良」を、空欄に戻す（★「否」の行は書いた中身があるので触らない） */
+    const clearSogoGood = () => {
+        if (!sogo) return
+        const { good } = sogo
+        setRowsByKey((prev) => {
+            const next = { ...prev }
+            for (const s of sections) next[s.key] = prev[s.key].map((row, i) => (good[s.key]?.includes(i) ? { ...row, judgment: "" } : row))
+            return next
+        })
     }
 
     // 選択肢の欄（刷り込みの語を○で囲む行）。定義は src/lib/bekki-choice-rows.ts（ルートの label と突き合わせ済み）。
     // 選択語は content に空白区切りで保存され、ルートの drawChoiceCircle（content.includes）がそのまま○を描く。
     // ★以前は様式ごとに choiceRows を渡す形で、別記11の1 の感知器の行にしか無かった（2026-10-20）
     const choiceRowAt = (key: BekkiPageRowsKey, idx: number) => choiceRowsOf(apiPath, key)?.[idx]
-    const renderChoiceCheckboxes = (section: SectionConfig, idx: number, row: ChoiceRow, label: string) => (
+    const renderChoiceCheckboxes = (section: SectionConfig, idx: number, row: ChoiceRow, label: string, tall = false) => (
         <BekkiChoiceCheckboxes
             row={row}
             value={rowsByKey[section.key]?.[idx]?.content ?? ""}
             onChange={(next) => updateRowField(section.key, idx, "content", next)}
             ariaLabel={`${label}（選択）`}
+            tall={tall}
         />
     )
 
-    // 「すべて良にする」: そのセクションの判定が空("")の行だけ "良" にする。
-    // 既に "良"/"否" の行は触らない（不良の意図・既入力を上書きしない）。
-    // ★見出し行（紙では全幅の見出し・route は描かない）には入れない（src/lib/bekki-heading-row.ts）
-    const markAllGoodInSection = (key: BekkiPageRowsKey) => {
-        const labels = sections.find((s) => s.key === key)?.labels ?? []
-        setRowsByKey((prev) => ({
-            ...prev,
-            [key]: prev[key].map((row, i) =>
-                row.judgment === "" && !isBekkiHeadingLabel(labels[i] ?? "") ? { ...row, judgment: "良" } : row,
-            ),
-        }))
-    }
-
     // 「この様式の空欄をすべて良にする」: 全部の表に同じ規則（src/lib/bekki-bulk-good.ts）。
     // ★機器点検だけのときは総合点検の行に入れない。画面で畳んでいる行（hiddenRow）にも入れない
-    const applyBulkGoodToSections = (targets: Record<string, number[]>) => {
+    /** ★まとめて「良」を入れた行は、だれも見ていない。確かめ済みを外す */
+    const applyGoodToBlanks = (targets: Record<string, number[]>) => {
         setRowsByKey((prev) => {
             const next = { ...prev }
             for (const section of sections) next[section.key] = applyBulkGood(prev[section.key], targets[section.key])
             return next
         })
+        markUnconfirmed()
     }
 
-    // ★内容の欄が 2〜3 個に分かれる行（ホース・ポンプ性能・避難口/通路/客席・電圧/電流）と選ぶ欄の行は、
-    //   スマホでは内容と判定をそれぞれ横幅いっぱいに置く（半分の幅に 3 つ並べると 1 欄 40px ほどで読めなかった・2026-10-20）
-    const isWideContentRow = (section: SectionConfig, idx: number) =>
-        Boolean(choiceRowAt(section.key, idx)) || Boolean(section.hoseRowIndexes?.includes(idx)) || idx === section.pumpPerfRowIndex
-        || Boolean(section.splitTypeCapacity) || idx === section.currentValueRowIndex
+    /** 「この表の空欄を良にする」で入れる行。★様式全体のボタンと同じ決まり（見出し行・畳んでいる行・機器点検だけのときの総合点検の行には入れない） */
+    const planOfTable = (key: BekkiPageRowsKey) => planBulkGood(form, shownInspectionType, judgmentSections.filter((s) => s.key === key))
+    const markAllGood = (key: BekkiPageRowsKey) => {
+        const targets = planOfTable(key).targets[key]
+        setRowsByKey((prev) => ({ ...prev, [key]: applyBulkGood(prev[key], targets) }))
+        markUnconfirmed()
+    }
 
-    const renderItemTable = (section: SectionConfig) => (
-        <Card key={section.key}>
-            <CardHeader>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                        <CardTitle>{section.title}</CardTitle>
-                        <CardDescription>種別・容量等の内容、判定、不良内容、措置内容を入力してください。</CardDescription>
+    // ★「種別・容量等の内容」の欄。2〜3 個に分かれる行がある（ホース・ポンプ性能・避難口/通路/客席・電圧/電流）
+    const contentFieldsOf = (section: SectionConfig, idx: number): ContentField[] => {
+        if (section.hoseRowIndexes?.includes(idx)) {
+            return [{ field: "content", name: "長さ(m)", inputMode: "decimal" }, { field: "hose_count", name: "本数", inputMode: "numeric" }, { field: "nozzle_dia", name: "口径(mm)", inputMode: "decimal" }]
+        }
+        if (idx === section.pumpPerfRowIndex) return [{ field: "content", name: "吐出圧力(MPa)", inputMode: "decimal" }, { field: "flow_value", name: "吐出量(L/min)", inputMode: "decimal" }]
+        if (section.splitTypeCapacity) return [{ field: "content", name: "避難口" }, { field: "content_tsuro", name: "通路" }, { field: "content_kyaku", name: "客席" }]
+        if (idx === section.currentValueRowIndex) {
+            return [{ field: "content", name: section.currentValueFields?.first ?? "電圧(V)", inputMode: "decimal" }, { field: "current_value", name: section.currentValueFields?.second ?? "電流(A)", inputMode: "decimal" }]
+        }
+        // ★数字を書く行は、書くものを欄の名前にする。「放水圧力」の下が「種別・容量等の内容」だと、圧力をここに書いてよいのか迷う（2026-12-26 の模擬の人の試し）
+        const unit = isUnitRow(apiPath, section.key, idx) ? section.labels[idx].match(/（([^（）]+)）$/)?.[1] : undefined
+        return [{ field: "content", name: unit ? `数字（${unit}）` : "種別・容量等の内容" }]
+    }
+    const { isKindOpen, toggleKind } = useOpenKindRows()
+
+    const renderItemTable = (section: SectionConfig) => {
+        const rows = rowsByKey[section.key]
+        const isHidden = (label: string, idx: number) => section.hiddenRow?.(label, idx, extraFieldValues) ?? false
+        // ★入れる行があるときだけ出す。スマホでは表の終わりに置く（表の頭に出し入れすると、押している行がずれる）
+        const fillTableButton = (className: string) => planOfTable(section.key).count > 0 && (
+            <Button type="button" variant="outline" size="sm" onClick={() => markAllGood(section.key)} className={className}>
+                <CheckCheck className="w-4 h-4 mr-1.5" />この表の空欄を良にする
+            </Button>
+        )
+        // 総合点検の始まりに出す 1 行。見出し行がある様式は、その見出しと置き換える（二重に出さない）
+        const sogoLead = `ここから総合点検です。${sogo ? "今回は機器点検なので、空欄のままでかまいません。" : ""}`
+        const hasSogoHeading = section.labels.some((l) => isBekkiHeadingLabel(l) && l.startsWith("総合点検"))
+        const notes = BEKKI_ROW_NOTES[apiPath]?.[section.key] ?? {}
+        /** ★スマホでは、同じ※の文は表で最初の行だけに出す（第11の1 は同じ文が 23 行に並ぶ）。文は言い換えない */
+        const isFirstNote = (idx: number) => section.labels.findIndex((l, i) => notes[i] === notes[idx] && !isHidden(l, i)) === idx
+        return (
+            <Card key={section.key}>
+                <CardHeader className="p-4 pb-2 md:p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2 md:min-h-9">
+                        <CardTitle className="leading-tight">{section.title}</CardTitle>
+                        {fillTableButton("hidden shrink-0 md:inline-flex")}
                     </div>
-                    {/* 判定が空の行だけ一括で「良」にする（既入力の良/否は変えない） */}
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => markAllGoodInSection(section.key)}
-                        className="shrink-0 min-h-11 md:min-h-0"
-                    >
-                        <CheckCheck className="w-4 h-4 mr-1.5" />
-                        この表の空欄を良にする
-                    </Button>
-                </div>
-            </CardHeader>
-            <CardContent>
-                {/* Desktop: table layout */}
-                {section.hiddenRowNotice &&
-                    section.labels.some((l, i) => section.hiddenRow?.(l, i)) && (
+                </CardHeader>
+                <CardContent className="p-4 pt-0 md:p-6 md:pt-0">
+                    {section.hiddenRowNotice && section.labels.some(isHidden) && (
                         <p className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
                             {section.hiddenRowNotice}
                         </p>
                     )}
-                <div className="hidden md:block overflow-x-auto border rounded-lg">
-                    <table className="w-full text-sm">
-                        <thead className="bg-slate-50">
-                            <tr>
-                                <th className="p-2 border w-80 text-left">点検項目</th>
-                                <th className="p-2 border w-56 text-left">種別・容量等の内容</th>
-                                <th className="p-2 border w-24 text-center">判定</th>
-                                <th className="p-2 border text-left">不良内容</th>
-                                <th className="p-2 border text-left">措置内容</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {section.labels.map((label, idx) =>
-                                section.hiddenRow?.(label, idx) ? null : isBekkiHeadingLabel(label) ? (
-                                <BekkiHeadingTableRow key={`${section.key}-heading-${idx}`} label={label} />
-                            ) : (
-                                <tr key={`${section.key}-${idx}`}>
-                                    <td className={`p-2 border ${WRAP_CLS}`}>
-                                        {bindLabelBreaks(label)}
-                                        {/* ★※印の条件は様式の備考にしか書かれておらず、入力画面には
-                                            出ていなかった（行ラベルに※はあるのに条件が無い状態）。
-                                            文言は備考の原文のまま。言い換えると意味が変わる。 */}
-                                        {BEKKI_ROW_NOTES[apiPath]?.[section.key]?.[idx] && (
-                                            <RowNote text={BEKKI_ROW_NOTES[apiPath][section.key][idx]} className="mt-1" />
-                                        )}
-                                    </td>
-                                    <td className="p-1 border">
-                                        {choiceRowAt(section.key, idx) ? (
-                                            renderChoiceCheckboxes(section, idx, choiceRowAt(section.key, idx)!, label)
-                                        ) : section.hoseRowIndexes?.includes(idx) ? (
-                                            <div className="flex gap-1 items-center">
-                                                <Input
-                                                    value={rowsByKey[section.key]?.[idx]?.content ?? ""}
-                                                    onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
-                                                    placeholder="長さ(m)"
-                                                    inputMode="decimal"
-                                                    className="w-16"
-                                                />
-                                                <Input
-                                                    value={rowsByKey[section.key]?.[idx]?.hose_count ?? ""}
-                                                    onChange={(e) => updateRowField(section.key, idx, "hose_count", e.target.value)}
-                                                    placeholder="本数"
-                                                    inputMode="numeric"
-                                                    className="w-14"
-                                                />
-                                                <Input
-                                                    value={rowsByKey[section.key]?.[idx]?.nozzle_dia ?? ""}
-                                                    onChange={(e) => updateRowField(section.key, idx, "nozzle_dia", e.target.value)}
-                                                    placeholder="口径(mm)"
-                                                    inputMode="decimal"
-                                                    className="w-16"
-                                                />
-                                            </div>
-                                        ) : idx === section.pumpPerfRowIndex ? (
-                                            <div className="flex gap-1 items-center">
-                                                <Input
-                                                    value={rowsByKey[section.key]?.[idx]?.content ?? ""}
-                                                    onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
-                                                    placeholder="吐出圧力(MPa)"
-                                                    inputMode="decimal"
-                                                    className="w-24"
-                                                />
-                                                <Input
-                                                    value={rowsByKey[section.key]?.[idx]?.flow_value ?? ""}
-                                                    onChange={(e) => updateRowField(section.key, idx, "flow_value", e.target.value)}
-                                                    placeholder="吐出量(L/min)"
-                                                    inputMode="decimal"
-                                                    className="w-24"
-                                                />
-                                            </div>
-                                        ) : section.splitTypeCapacity ? (
-                                            <div className="flex gap-1 items-center">
-                                                <Input
-                                                    value={rowsByKey[section.key]?.[idx]?.content ?? ""}
-                                                    onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
-                                                    placeholder="避難口"
-                                                    className="w-20"
-                                                />
-                                                <Input
-                                                    value={rowsByKey[section.key]?.[idx]?.content_tsuro ?? ""}
-                                                    onChange={(e) => updateRowField(section.key, idx, "content_tsuro", e.target.value)}
-                                                    placeholder="通路"
-                                                    className="w-20"
-                                                />
-                                                <Input
-                                                    value={rowsByKey[section.key]?.[idx]?.content_kyaku ?? ""}
-                                                    onChange={(e) => updateRowField(section.key, idx, "content_kyaku", e.target.value)}
-                                                    placeholder="客席"
-                                                    className="w-20"
-                                                />
-                                            </div>
-                                        ) : idx === section.currentValueRowIndex ? (
-                                            <div className="flex gap-1 items-center">
-                                                <Input
-                                                    value={rowsByKey[section.key]?.[idx]?.content ?? ""}
-                                                    onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
-                                                    placeholder={section.currentValueFields?.first ?? "電圧(V)"}
-                                                    inputMode="decimal"
-                                                    className="w-20"
-                                                />
-                                                <span className="text-xs text-muted-foreground">{section.currentValueFields?.firstUnit ?? "V"}</span>
-                                                <Input
-                                                    value={rowsByKey[section.key]?.[idx]?.current_value ?? ""}
-                                                    onChange={(e) => updateRowField(section.key, idx, "current_value", e.target.value)}
-                                                    placeholder={section.currentValueFields?.second ?? "電流(A)"}
-                                                    inputMode="decimal"
-                                                    className="w-20"
-                                                />
-                                                <span className="text-xs text-muted-foreground">{section.currentValueFields?.secondUnit ?? "A"}</span>
-                                            </div>
-                                        ) : (
-                                            <Input
-                                                value={rowsByKey[section.key]?.[idx]?.content ?? ""}
-                                                onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
-                                            />
-                                        )}
-                                    </td>
-                                    <td className="p-1 border">
-                                        <select
-                                            className="w-full h-10 border border-input rounded-md bg-background px-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                            value={rowsByKey[section.key]?.[idx]?.judgment ?? ""}
-                                            onChange={(e) => updateRowField(section.key, idx, "judgment", e.target.value)}
-                                        >
-                                            <option value="">未選択</option>
-                                            <option value="良">&#10003; 良</option>
-                                            <option value="否">&#10007; 否</option>
-                                        </select>
-                                    </td>
-                                    <td className="p-1 border">
-                                        <Input
-                                            value={rowsByKey[section.key]?.[idx]?.bad_content ?? ""}
-                                            onChange={(e) => updateRowField(section.key, idx, "bad_content", e.target.value)}
-                                            list={defectPhraseListId("bad", label)}
-                                        />
-                                    </td>
-                                    <td className="p-1 border">
-                                        <Input
-                                            value={rowsByKey[section.key]?.[idx]?.action_content ?? ""}
-                                            onChange={(e) => updateRowField(section.key, idx, "action_content", e.target.value)}
-                                            list={defectPhraseListId("action", label)}
-                                        />
-                                    </td>
+                    {sogo && !hasSogoHeading && sogoRows[section.key].size > 0 && (
+                        <p className="mb-3 rounded-lg bg-slate-100 px-3 py-2.5 text-base font-semibold text-slate-900">{sogoLead}</p>
+                    )}
+                    {/* Desktop: table layout */}
+                    <div className="hidden md:block overflow-x-auto border rounded-lg">
+                        <table className="w-full text-sm">
+                            <thead className="bg-slate-50">
+                                <tr>
+                                    <th className="p-2 border w-80 text-left">点検項目</th>
+                                    <th className="p-2 border w-56 text-left">種別・容量等の内容</th>
+                                    <th className="p-2 border w-24 text-center">判定</th>
+                                    <th className="p-2 border text-left">不良内容</th>
+                                    <th className="p-2 border text-left">措置内容</th>
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
+                            </thead>
+                            <tbody>
+                                {section.labels.map((label, idx) =>
+                                    isHidden(label, idx) ? null : isBekkiHeadingLabel(label) ? (
+                                    <BekkiHeadingTableRow key={`${section.key}-heading-${idx}`} label={label} lead={sogo && label.startsWith("総合点検") ? sogoLead : undefined} />
+                                ) : (
+                                    <tr key={`${section.key}-${idx}`} id={`${rowId(section.key, idx)}-pc`} tabIndex={-1} className="outline-none">
+                                        <td className={`p-2 border ${WRAP_CLS}`}>
+                                            {bindLabelBreaks(label)}
+                                            {/* ★※印の条件は様式の備考にしか書かれておらず、入力画面には
+                                                出ていなかった（行ラベルに※はあるのに条件が無い状態）。
+                                                文言は備考の原文のまま。言い換えると意味が変わる。 */}
+                                            {BEKKI_ROW_NOTES[apiPath]?.[section.key]?.[idx] && (
+                                                <RowNote text={BEKKI_ROW_NOTES[apiPath][section.key][idx]} className="mt-1" />
+                                            )}
+                                        </td>
+                                        <td className="p-1 border">
+                                            {choiceRowAt(section.key, idx) ? (
+                                                renderChoiceCheckboxes(section, idx, choiceRowAt(section.key, idx)!, label)
+                                            ) : section.hoseRowIndexes?.includes(idx) ? (
+                                                <div className="flex gap-1 items-center">
+                                                    <Input
+                                                        value={rowsByKey[section.key]?.[idx]?.content ?? ""}
+                                                        onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
+                                                        placeholder="長さ(m)"
+                                                        inputMode="decimal"
+                                                        className="w-16"
+                                                    />
+                                                    <Input
+                                                        value={rowsByKey[section.key]?.[idx]?.hose_count ?? ""}
+                                                        onChange={(e) => updateRowField(section.key, idx, "hose_count", e.target.value)}
+                                                        placeholder="本数"
+                                                        inputMode="numeric"
+                                                        className="w-14"
+                                                    />
+                                                    <Input
+                                                        value={rowsByKey[section.key]?.[idx]?.nozzle_dia ?? ""}
+                                                        onChange={(e) => updateRowField(section.key, idx, "nozzle_dia", e.target.value)}
+                                                        placeholder="口径(mm)"
+                                                        inputMode="decimal"
+                                                        className="w-16"
+                                                    />
+                                                </div>
+                                            ) : idx === section.pumpPerfRowIndex ? (
+                                                <div className="flex gap-1 items-center">
+                                                    <Input
+                                                        value={rowsByKey[section.key]?.[idx]?.content ?? ""}
+                                                        onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
+                                                        placeholder="吐出圧力(MPa)"
+                                                        inputMode="decimal"
+                                                        className="w-24"
+                                                    />
+                                                    <Input
+                                                        value={rowsByKey[section.key]?.[idx]?.flow_value ?? ""}
+                                                        onChange={(e) => updateRowField(section.key, idx, "flow_value", e.target.value)}
+                                                        placeholder="吐出量(L/min)"
+                                                        inputMode="decimal"
+                                                        className="w-24"
+                                                    />
+                                                </div>
+                                            ) : section.splitTypeCapacity ? (
+                                                <div className="flex gap-1 items-center">
+                                                    <Input
+                                                        value={rowsByKey[section.key]?.[idx]?.content ?? ""}
+                                                        onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
+                                                        placeholder="避難口"
+                                                        className="w-20"
+                                                    />
+                                                    <Input
+                                                        value={rowsByKey[section.key]?.[idx]?.content_tsuro ?? ""}
+                                                        onChange={(e) => updateRowField(section.key, idx, "content_tsuro", e.target.value)}
+                                                        placeholder="通路"
+                                                        className="w-20"
+                                                    />
+                                                    <Input
+                                                        value={rowsByKey[section.key]?.[idx]?.content_kyaku ?? ""}
+                                                        onChange={(e) => updateRowField(section.key, idx, "content_kyaku", e.target.value)}
+                                                        placeholder="客席"
+                                                        className="w-20"
+                                                    />
+                                                </div>
+                                            ) : idx === section.currentValueRowIndex ? (
+                                                <div className="flex gap-1 items-center">
+                                                    <Input
+                                                        value={rowsByKey[section.key]?.[idx]?.content ?? ""}
+                                                        onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
+                                                        placeholder={section.currentValueFields?.first ?? "電圧(V)"}
+                                                        inputMode="decimal"
+                                                        className="w-20"
+                                                    />
+                                                    <span className="text-xs text-muted-foreground">{section.currentValueFields?.firstUnit ?? "V"}</span>
+                                                    <Input
+                                                        value={rowsByKey[section.key]?.[idx]?.current_value ?? ""}
+                                                        onChange={(e) => updateRowField(section.key, idx, "current_value", e.target.value)}
+                                                        placeholder={section.currentValueFields?.second ?? "電流(A)"}
+                                                        inputMode="decimal"
+                                                        className="w-20"
+                                                    />
+                                                    <span className="text-xs text-muted-foreground">{section.currentValueFields?.secondUnit ?? "A"}</span>
+                                                </div>
+                                            ) : (
+                                                <Input
+                                                    value={rowsByKey[section.key]?.[idx]?.content ?? ""}
+                                                    onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
+                                                />
+                                            )}
+                                        </td>
+                                        <td className="p-1 border">
+                                            <select
+                                                className="w-full h-10 border border-input rounded-md bg-background px-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                                value={rowsByKey[section.key]?.[idx]?.judgment ?? ""}
+                                                onChange={(e) => updateRowField(section.key, idx, "judgment", e.target.value)}
+                                            >
+                                                <option value="">未入力</option>
+                                                <option value="良">&#10003; 良</option>
+                                                <option value="否">&#10007; 否</option>
+                                            </select>
+                                        </td>
+                                        <td className="p-1 border">
+                                            <Input
+                                                value={rowsByKey[section.key]?.[idx]?.bad_content ?? ""}
+                                                onChange={(e) => updateRowField(section.key, idx, "bad_content", e.target.value)}
+                                                list={defectPhraseListId("bad", label)}
+                                            />
+                                        </td>
+                                        <td className="p-1 border">
+                                            <Input
+                                                value={rowsByKey[section.key]?.[idx]?.action_content ?? ""}
+                                                onChange={(e) => updateRowField(section.key, idx, "action_content", e.target.value)}
+                                                list={defectPhraseListId("action", label)}
+                                            />
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
 
-                {/* Mobile: card layout */}
-                <div className="md:hidden space-y-3">
-                    {section.labels.map((label, idx) =>
-                        section.hiddenRow?.(label, idx) ? null : isBekkiHeadingLabel(label) ? (
-                        <BekkiHeadingCard key={`${section.key}-heading-${idx}-mobile`} label={label} />
-                    ) : (
-                        <div key={`${section.key}-mobile-${idx}`} className="border rounded-lg p-3 space-y-2 bg-white">
-                            <div className={`font-medium text-sm text-slate-800 ${WRAP_CLS}`}>{bindLabelBreaks(label)}</div>
-                            {BEKKI_ROW_NOTES[apiPath]?.[section.key]?.[idx] && (
-                                <RowNote text={BEKKI_ROW_NOTES[apiPath][section.key][idx]} />
-                            )}
-                            <div className="grid grid-cols-2 gap-2">
-                                <div className={`space-y-1 min-w-0 ${isWideContentRow(section, idx) ? "col-span-2" : ""}`}>
-                                    <span className="text-xs text-slate-500">内容</span>
-                                    {choiceRowAt(section.key, idx) ? (
-                                        renderChoiceCheckboxes(section, idx, choiceRowAt(section.key, idx)!, label)
-                                    ) : section.hoseRowIndexes?.includes(idx) ? (
-                                        <div className="flex gap-1 items-center">
-                                            <Input
-                                                value={rowsByKey[section.key]?.[idx]?.content ?? ""}
-                                                onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
-                                                placeholder="長さ(m)"
-                                                inputMode="decimal"
-                                                className="h-9 text-sm"
-                                            />
-                                            <Input
-                                                value={rowsByKey[section.key]?.[idx]?.hose_count ?? ""}
-                                                onChange={(e) => updateRowField(section.key, idx, "hose_count", e.target.value)}
-                                                placeholder="本数"
-                                                inputMode="numeric"
-                                                className="h-9 text-sm"
-                                            />
-                                            <Input
-                                                value={rowsByKey[section.key]?.[idx]?.nozzle_dia ?? ""}
-                                                onChange={(e) => updateRowField(section.key, idx, "nozzle_dia", e.target.value)}
-                                                placeholder="口径(mm)"
-                                                inputMode="decimal"
-                                                className="h-9 text-sm"
-                                            />
+                    {/* Mobile: card layout */}
+                    <div className="md:hidden space-y-3">
+                        {section.labels.map((label, idx) => {
+                            if (isHidden(label, idx)) return null
+                            if (isBekkiHeadingLabel(label)) return <BekkiHeadingCard key={`${section.key}-heading-${idx}-mobile`} label={label} lead={label.startsWith("総合点検") ? sogoLead : undefined} />
+                            const row = rows[idx]
+                            const id = rowId(section.key, idx)
+                            const { path, name } = splitRowName(label)
+                            const choice = choiceRowAt(section.key, idx)
+                            const fields = contentFieldsOf(section, idx)
+                            const written = fields.filter((f) => row[f.field].trim() !== "").map((f) => (fields.length > 1 ? `${f.name} ${row[f.field]}` : row[f.field])).join("・")
+                            // ★ふだんは畳む。数字を書く行などは開いておく（src/lib/bekki-content-rows.ts）。空欄のままでよい行は、それも畳む
+                            const shown = !mayStayBlank(section.key, idx) && (Boolean(choice) || isContentShown(apiPath, section.key, idx))
+                            const contentOpen = shown || isKindOpen(id)
+                            const showDefect = row.judgment === "否" || Boolean(row.bad_content) || Boolean(row.action_content)
+                            return (
+                                <div key={`${section.key}-mobile-${idx}`} id={id} tabIndex={-1} className="scroll-mt-4 border rounded-lg p-3 space-y-2 bg-white outline-none">
+                                    <div className="flex min-h-9 items-start justify-between gap-2">
+                                        <div className={`min-w-0 flex-1 pt-0.5 leading-snug ${WRAP_CLS}`}>
+                                            {path && <span className="block text-[15px] text-slate-700">{bindLabelBreaks(path)}</span>}
+                                            <span className="block text-lg font-bold leading-snug text-slate-900">{bindLabelBreaks(name)}</span>
                                         </div>
-                                    ) : idx === section.pumpPerfRowIndex ? (
-                                        <div className="flex gap-1 items-center">
-                                            <Input
-                                                value={rowsByKey[section.key]?.[idx]?.content ?? ""}
-                                                onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
-                                                placeholder="吐出圧力(MPa)"
-                                                inputMode="decimal"
-                                                className="h-9 text-sm"
-                                            />
-                                            <Input
-                                                value={rowsByKey[section.key]?.[idx]?.flow_value ?? ""}
-                                                onChange={(e) => updateRowField(section.key, idx, "flow_value", e.target.value)}
-                                                placeholder="吐出量(L/min)"
-                                                inputMode="decimal"
-                                                className="h-9 text-sm"
-                                            />
-                                        </div>
-                                    ) : section.splitTypeCapacity ? (
-                                        <div className="flex gap-1 items-center">
-                                            <Input
-                                                value={rowsByKey[section.key]?.[idx]?.content ?? ""}
-                                                onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
-                                                placeholder="避難口"
-                                                className="h-9 text-sm"
-                                            />
-                                            <Input
-                                                value={rowsByKey[section.key]?.[idx]?.content_tsuro ?? ""}
-                                                onChange={(e) => updateRowField(section.key, idx, "content_tsuro", e.target.value)}
-                                                placeholder="通路"
-                                                className="h-9 text-sm"
-                                            />
-                                            <Input
-                                                value={rowsByKey[section.key]?.[idx]?.content_kyaku ?? ""}
-                                                onChange={(e) => updateRowField(section.key, idx, "content_kyaku", e.target.value)}
-                                                placeholder="客席"
-                                                className="h-9 text-sm"
-                                            />
-                                        </div>
-                                    ) : idx === section.currentValueRowIndex ? (
-                                        <div className="flex gap-1 items-center">
-                                            <Input
-                                                value={rowsByKey[section.key]?.[idx]?.content ?? ""}
-                                                onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
-                                                placeholder={section.currentValueFields?.firstUnit ?? "V"}
-                                                inputMode="decimal"
-                                                className="h-9 text-sm"
-                                            />
-                                            <Input
-                                                value={rowsByKey[section.key]?.[idx]?.current_value ?? ""}
-                                                onChange={(e) => updateRowField(section.key, idx, "current_value", e.target.value)}
-                                                placeholder={section.currentValueFields?.secondUnit ?? "A"}
-                                                inputMode="decimal"
-                                                className="h-9 text-sm"
-                                            />
-                                        </div>
-                                    ) : (
-                                        <Input
-                                            value={rowsByKey[section.key]?.[idx]?.content ?? ""}
-                                            onChange={(e) => updateRowField(section.key, idx, "content", e.target.value)}
-                                            className="h-9 text-sm"
-                                        />
-                                    )}
-                                </div>
-                                <div className={`space-y-1 min-w-0 ${isWideContentRow(section, idx) ? "col-span-2" : ""}`}>
-                                    <span className="text-xs text-slate-500">判定</span>
+                                        {!shown && <KindFoldButton label={label} what="種別・容量" text={written || "種別・容量"} clip open={contentOpen} onPress={() => toggleKind(id)} />}
+                                    </div>
+                                    {notes[idx] && isFirstNote(idx) && <RowNote text={notes[idx]} large />}
+
                                     <JudgmentButtons
-                                        value={rowsByKey[section.key]?.[idx]?.judgment ?? ""}
+                                        value={row.judgment}
                                         onChange={(v) => updateRowField(section.key, idx, "judgment", v)}
                                         label={label}
+                                        tall
+                                        keep
                                     />
+                                    {contentOpen && (choice ? (
+                                        <div className="space-y-1 pt-1">
+                                            <span className="block text-[15px] text-slate-800">種別・容量等の内容</span>
+                                            {renderChoiceCheckboxes(section, idx, choice, label, true)}
+                                        </div>
+                                    ) : (
+                                        // ★欄の名前は、入れたあとも残す。常用と非常・－側と＋側を取り違えると、そのまま紙に出る
+                                        <div className={`grid gap-2 pt-1 ${fields.length === 3 ? "grid-cols-3" : fields.length === 2 ? "grid-cols-2" : ""}`}>
+                                            {fields.map((f) => (
+                                                <label key={f.field} className="block min-w-0 space-y-1">
+                                                    <span className="block text-[15px] text-slate-800">{f.name}</span>
+                                                    <Input
+                                                        aria-label={`${label} の${f.name}`}
+                                                        value={row[f.field]}
+                                                        onChange={(e) => updateRowField(section.key, idx, f.field, e.target.value)}
+                                                        inputMode={f.inputMode}
+                                                        className="h-14 text-base"
+                                                    />
+                                                </label>
+                                            ))}
+                                        </div>
+                                    ))}
+
+                                    {/* ★打つあいだに行の名前が画面の外へ出るので、ここにも出す（同じ「外形」の行が何度も出るので、前置きも） */}
+                                    {row.judgment === "否" && (
+                                        <p className={`pt-2 text-base font-bold ${WRAP_CLS}`}>
+                                            {path && <span className="block text-sm font-normal text-slate-700">{bindLabelBreaks(path)}</span>}
+                                            {bindLabelBreaks(name)}の悪い所
+                                        </p>
+                                    )}
+                                    {showDefect && (
+                                        <div className="space-y-2">
+                                            <div className="space-y-2">
+                                                <span className="block text-[15px] text-slate-800">なにが わるい（不良内容）</span>
+                                                <DefectPhraseButtons label={label} value={row.bad_content} onChange={(v) => updateRowField(section.key, idx, "bad_content", v)} />
+                                                <Input
+                                                    aria-label="なにが わるい（不良内容）"
+                                                    placeholder="ほかは、ここに書く"
+                                                    value={row.bad_content}
+                                                    onChange={(e) => updateRowField(section.key, idx, "bad_content", e.target.value)}
+                                                    list={defectPhraseListId("bad", label)}
+                                                    className="h-14 text-base"
+                                                />
+                                            </div>
+                                            <OptionalField label="どうした（措置内容）" openLabel="どうしたかも書く（措置内容）" filled={Boolean(row.action_content)}>
+                                                <Input
+                                                    aria-label="どうした（措置内容）"
+                                                    value={row.action_content}
+                                                    onChange={(e) => updateRowField(section.key, idx, "action_content", e.target.value)}
+                                                    list={defectPhraseListId("action", label)}
+                                                    className="h-14 text-base"
+                                                />
+                                            </OptionalField>
+                                        </div>
+                                    )}
                                 </div>
-                            </div>
-                            {(rowsByKey[section.key]?.[idx]?.judgment === "否" || rowsByKey[section.key]?.[idx]?.bad_content || rowsByKey[section.key]?.[idx]?.action_content) && (
-                                <div className="grid grid-cols-2 gap-2">
-                                    <div className="space-y-1">
-                                        <span className="text-xs text-slate-500">不良内容</span>
-                                        <Input
-                                            value={rowsByKey[section.key]?.[idx]?.bad_content ?? ""}
-                                            onChange={(e) => updateRowField(section.key, idx, "bad_content", e.target.value)}
-                                            className="h-9 text-sm"
-                                            list={defectPhraseListId("bad", label)}
-                                        />
-                                    </div>
-                                    <div className="space-y-1">
-                                        <span className="text-xs text-slate-500">措置内容</span>
-                                        <Input
-                                            value={rowsByKey[section.key]?.[idx]?.action_content ?? ""}
-                                            onChange={(e) => updateRowField(section.key, idx, "action_content", e.target.value)}
-                                            className="h-9 text-sm"
-                                            list={defectPhraseListId("action", label)}
-                                        />
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    ))}
-                </div>
-            </CardContent>
-        </Card>
-    )
+                            )
+                        })}
+                        {fillTableButton("h-auto min-h-11 w-full whitespace-normal text-base")}
+                    </div>
+                </CardContent>
+            </Card>
+        )
+    }
 
     const busy = saving || loadingPreview || loadingDownload
     const nameplatePairs = nameplateFieldPairs(extraFields)
+
+    const shownRows = judgmentSections.flatMap((s, si) => s.labels.map((label, idx) => ({ section: sections[si], label, idx, row: s.rows[idx], id: rowId(s.key, idx) }))
+        .filter(({ label, idx }) => !isBekkiHeadingLabel(label) && !s.hiddenRow(label, idx)))
+    const badRows: BadRow[] = shownRows.filter(({ row }) => row.judgment === "否").map(({ id, label, row }) => {
+        const { path, name } = splitRowName(label)
+        const text = row.bad_content.trim()
+        return { id, path: path || undefined, label: name, text, missing: text ? [] : ["内容"] }
+    })
+    // ★数字を書く行の書き忘れ。その設備が無い建物もあるので、止めずに知らせる。2〜3 個の欄は 1 つでも空なら数える（電流だけ忘れた行も見つける）
+    const unitBlanks = shownRows.filter(({ section, idx, row }) =>
+        isUnitRow(apiPath, section.key, idx) && !mayStayBlank(section.key, idx) && contentFieldsOf(section, idx).some((f) => row[f.field].trim() === ""))
+    // ★1 行へ飛ばすと「残りの 13 はどこや」となる（2026-12-26 の模擬の人の試し）。空の行を並べて見せ、選んだ行へ移る
+    const unitSheetRef = useRef<HTMLDialogElement>(null)
+    const showUnitBlanks = () => {
+        setRemind(true)
+        unitSheetRef.current?.showModal()
+    }
+
+    // 「行をさがす」に出すもの（表の行と、ほかの入力の場所）
+    const finderRows = (picked: typeof shownRows): FinderGroup[] => sections
+        .map((s) => ({
+            title: s.title,
+            items: picked.filter((r) => r.section === s).map(({ id, label, idx, row }) => {
+                const { path, name } = splitRowName(label)
+                return { id, path: path || undefined, label: name, judgment: row.judgment === "" && mayStayBlank(s.key, idx) ? undefined : row.judgment }
+            }),
+        }))
+        .filter((g) => g.items.length > 0)
+    const finder: FinderGroup[] = [
+        { items: [
+            { id: "place-basic", label: "建物と点検者" },
+            ...(extraFields.length > 0 ? [{ id: "place-equipment", label: extraFieldsTitle }] : []),
+            { id: CONFIRM_BOX_ID, label: "最後の確かめ" },
+            { id: "place-notes", label: "備考・測定機器" },
+            { id: "place-photos", label: "点検写真" },
+        ] },
+        ...finderRows(shownRows),
+    ]
+    const goToConfirm = () => { closeSaveNotice(); jumpTo(CONFIRM_BOX_ID) }
     const extraColumnsClass = extraFields.length >= 5 ? "md:grid-cols-5" : extraFields.length >= 4 ? "md:grid-cols-4" : "md:grid-cols-3"
 
     return (
@@ -894,58 +978,57 @@ export default function BekkiResultFormBase({
                     if (next.tel !== undefined) setInspectorTel(next.tel)
                 }}
             />
-            {/* ★様式の頭に 1 つ。表ごとの「この表の空欄を良にする」は残す（#101） */}
+            {/* ★様式の頭は案内だけ。「確かめました」とまとめて良は、表の最後の BekkiConfirmBox に（2026-12-26） */}
             <BekkiBulkGoodButton
-                form={bekkiFormNameOfApiRoute(apiPath) ?? apiPath}
+                form={form}
                 inspectionType={shownInspectionType}
-                sections={sections.map((s) => ({ key: s.key, labels: s.labels, rows: rowsByKey[s.key], hiddenRow: s.hiddenRow }))}
-                onApply={applyBulkGoodToSections}
+                sections={judgmentSections}
+                onApply={applyGoodToBlanks}
                 fresh={savedPayload == null}
                 defaulted={judgmentsDefaulted}
+                resumed={resumed}
+                confirmed={confirmation === "done"}
                 onDefaultedChange={setJudgmentsDefaulted}
+                brief
             />
             {/* 不良内容・措置内容の候補（自由入力のまま・src/lib/defect-phrases.ts） */}
             <DefectPhraseDatalists />
-            <Card>
-                <CardHeader>
-                    <CardTitle>{title}</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-5">
-                    {/* ★基本情報の開閉（畳んでいるときは中身を 1 行で見せる）。押しやすさ: 高さ 44px 以上 */}
-                    <button
-                        type="button"
-                        onClick={() => setBasicInfoOpen((v) => !v)}
-                        aria-expanded={basicInfoOpen}
-                        aria-controls="bekki-basic-info-1 bekki-basic-info-2 bekki-basic-info-3"
-                        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-left hover:bg-slate-100"
-                    >
-                        <span className="min-w-0">
-                            <span className="block text-sm font-medium text-slate-800">
-                                基本情報（名称・所在地・立会者・点検種別・期間・点検者）
+            <Card id="place-basic" tabIndex={-1} className="scroll-mt-4 outline-none">
+                {/* ★基本情報の開閉（畳んでいるときは中身を 1〜2 行で見せる） */}
+                <button
+                    type="button"
+                    onClick={() => setBasicInfoOpen((v) => !v)}
+                    aria-expanded={basicInfoOpen}
+                    aria-controls="bekki-basic-info"
+                    className="flex min-h-[60px] w-full items-center justify-between gap-2 px-4 py-2.5 text-left md:px-6"
+                >
+                    <span className="min-w-0">
+                        <span className="block text-sm text-slate-600">建物と点検者</span>
+                        {!basicInfoOpen && (
+                            <span className="block truncate text-base font-semibold text-slate-900">{formName}・{inspectorName}</span>
+                        )}
+                        {basicInfoBlank.length > 0 && (
+                            <span className="flex items-center gap-1 text-sm text-amber-800">
+                                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                空の欄があります（{basicInfoBlank.join("・")}）
                             </span>
-                            {basicInfoBlank.length > 0 ? (
-                                <span className="flex items-center gap-1 text-xs text-amber-700">
-                                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                                    空の欄があります（{basicInfoBlank.join("・")}）
-                                </span>
-                            ) : (
-                                !basicInfoOpen && (
-                                    <span className="block truncate text-xs text-slate-500">
-                                        {formName} ／ {shownInspectionType} ／ {periodStart === periodEnd ? periodStart : `${periodStart}〜${periodEnd}`} ／ 点検者 {inspectorName}
-                                        {/* ★立会者も見せる。畳んだ中で空のまま気づかれず、23 様式すべて立会者の空欄で出た（2026-10-20） */}
-                                        {" "}／ 立会者 {witness.trim() || "未入力"}
-                                    </span>
-                                )
-                            )}
-                        </span>
-                        <span className="flex shrink-0 items-center gap-1 text-xs text-slate-600">
-                            {basicInfoOpen ? "閉じる" : "開いて直す"}
-                            <ChevronDown className={`h-4 w-4 transition-transform ${basicInfoOpen ? "rotate-180" : ""}`} />
-                        </span>
-                    </button>
-
-                    {/* ★畳むのは hidden 属性（入力欄と値はそのまま残る）。Tailwind の preflight が [hidden] を display:none !important にする */}
-                    <div id="bekki-basic-info-1" hidden={!basicInfoOpen} className="grid md:grid-cols-2 gap-4">
+                        )}
+                        {/* ★点検種別は、総合点検の行を書くかどうかが変わるので見せる。
+                            ★立会者も見せる。畳んだ中で空のまま気づかれず、23 様式すべて立会者の空欄で出た（2026-10-20） */}
+                        {!basicInfoOpen && (!kikiOnly || witness.trim() === "") && (
+                            <span className="block text-sm text-slate-600">
+                                {[!kikiOnly && shownInspectionType, witness.trim() === "" && "立会者は未入力です"].filter(Boolean).join("・")}
+                            </span>
+                        )}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-0.5 text-[15px] text-brand-700 underline underline-offset-4">
+                        {basicInfoOpen ? "閉じる" : "見る・直す"}
+                        <ChevronDown className={`h-4 w-4 transition-transform ${basicInfoOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+                    </span>
+                </button>
+                {/* ★畳むのは hidden 属性（入力欄と値はそのまま残る）。Tailwind の preflight が [hidden] を display:none !important にする */}
+                <CardContent id="bekki-basic-info" hidden={!basicInfoOpen} className="space-y-5 pt-2">
+                    <div className="grid md:grid-cols-2 gap-4">
                         <div className="space-y-1">
                             <Label>名称</Label>
                             <Input aria-label="名称" value={formName} onChange={(e) => setFormName(e.target.value)} />
@@ -964,13 +1047,13 @@ export default function BekkiResultFormBase({
                         </div>
                     </div>
 
-                    <div id="bekki-basic-info-2" hidden={!basicInfoOpen} className="grid md:grid-cols-4 gap-4">
+                    <div className="grid md:grid-cols-4 gap-4">
                         <div className="space-y-1">
                             <Label>点検種別</Label>
                             {kikiOnly ? (
                                 <p className="flex min-h-10 items-center text-sm text-slate-700">機器点検（この様式は機器点検だけです）</p>
                             ) : (
-                                <BekkiInspectionTypeInput value={inspectionType} onChange={setInspectionType} />
+                                <BekkiInspectionTypeInput value={inspectionType} onChange={changeInspectionType} tall />
                             )}
                         </div>
                         <div className="space-y-1 min-w-0">
@@ -987,7 +1070,7 @@ export default function BekkiResultFormBase({
                         </div>
                     </div>
 
-                    <div id="bekki-basic-info-3" hidden={!basicInfoOpen} className="grid md:grid-cols-2 gap-4">
+                    <div className="grid md:grid-cols-2 gap-4">
                         <div className="space-y-1">
                             <Label>点検者氏名</Label>
                             <Input aria-label="点検者氏名" value={inspectorName} onChange={(e) => setInspectorName(e.target.value)} />
@@ -1002,9 +1085,15 @@ export default function BekkiResultFormBase({
                         </div>
                     </div>
 
-                    {extraFields.length > 0 && (
-                        <div className="space-y-2">
-                            <p className="text-sm font-medium text-slate-700">{extraFieldsTitle}</p>
+                </CardContent>
+            </Card>
+
+            {extraFields.length > 0 && (
+                <Card id="place-equipment" tabIndex={-1} className="scroll-mt-4 outline-none">
+                    <CardHeader className="p-4 pb-2 md:p-6 md:pb-3">
+                        <CardTitle>{extraFieldsTitle}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 p-4 pt-0 md:p-6 md:pt-0">
                             {/* ★銘板を撮って読む（2026-11-03・スイッチが on のときだけ出る）。型式等は「型式（型式番号）」で入れる。空の欄は今の値を消さない */}
                             <NameplatePairButtons
                                 pairs={nameplatePairs.map((p) => ({
@@ -1023,24 +1112,20 @@ export default function BekkiResultFormBase({
                                 {extraFields.map((field) =>
                                     field.type === "checkbox" ? (
                                         <div key={field.key} className="space-y-1">
-                                            <label className="flex items-start gap-2 text-sm text-slate-800">
+                                            {/* ★押し間違えると 23 行が紙から消えるので、大きく・枠で囲む */}
+                                            <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-md border border-slate-300 px-3 py-2 text-base text-slate-900 md:min-h-11 md:text-sm">
                                                 <input
                                                     type="checkbox"
-                                                    className="mt-0.5"
+                                                    className="h-6 w-6 shrink-0 md:h-4 md:w-4"
                                                     aria-describedby={field.checkboxNote ? `extra-${field.key}-note` : undefined}
                                                     checked={isExtraChecked(extraFieldValues[field.key])}
-                                                    onChange={(e) =>
-                                                        setExtraFieldValues((prev) => ({
-                                                            ...prev,
-                                                            // ★保存形は string のまま（"1" = オン / "" = オフ）
-                                                            [field.key]: e.target.checked ? "1" : "",
-                                                        }))
-                                                    }
+                                                    // ★保存形は string のまま（"1" = オン / "" = オフ）
+                                                    onChange={(e) => changeExtraField(field.key, e.target.checked ? "1" : "")}
                                                 />
                                                 <span>{field.label}</span>
                                             </label>
                                             {field.checkboxNote && (
-                                                <p id={`extra-${field.key}-note`} className="text-xs text-slate-500 pl-6" aria-live="polite">
+                                                <p id={`extra-${field.key}-note`} className="text-sm text-slate-600" aria-live="polite">
                                                     {field.checkboxNote(isExtraChecked(extraFieldValues[field.key]))}
                                                 </p>
                                             )}
@@ -1051,21 +1136,41 @@ export default function BekkiResultFormBase({
                                             <Input
                                                 {...(field.key.endsWith("_model") ? CODE_INPUT_PROPS : {})}
                                                 placeholder={field.placeholder}
+                                                aria-label={field.label}
                                                 value={extraFieldValues[field.key] ?? ""}
-                                                onChange={(e) => setExtraFieldValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                                                onChange={(e) => changeExtraField(field.key, e.target.value)}
+                                                className="h-14 text-base md:h-10 md:text-sm"
                                             />
                                         </div>
                                     ),
                                 )}
                             </div>
-                        </div>
-                    )}
-                </CardContent>
-            </Card>
+                    </CardContent>
+                </Card>
+            )}
 
             {sections.map(renderItemTable)}
 
-            <Card>
+            <BekkiConfirmBox
+                state={confirmation}
+                counts={countJudgments(judgmentSections, form, shownInspectionType)}
+                onConfirm={markConfirmed}
+                onUndo={markUnconfirmed}
+                onFillBlanks={() => fillBlanksWithGood({ form, inspectionType: shownInspectionType, sections: judgmentSections, onApply: applyGoodToBlanks })}
+                badRows={badRows}
+                onGoRow={jumpTo}
+                sogo={sogo && { blank: sogo.blank, good: sogo.goodCount, onClear: clearSogoGood }}
+                notice={unitBlanks.length > 0 ? { text: "数字の欄が空の行: ", count: `${unitBlanks.length} 行`, action: "見る", onPress: showUnitBlanks } : null}
+                question={<><span className="inline-block">この設備をぜんぶ</span><span className="inline-block">見終わりましたか？</span></>}
+            />
+            <RowFinderSheet
+                sheetRef={unitSheetRef}
+                title="数字の欄が空の行"
+                lead="押すと、そこへ移ります。書く数字が無ければ、空のままで進めます。"
+                groups={finderRows(unitBlanks)}
+            />
+
+            <Card id="place-notes" tabIndex={-1} className="scroll-mt-4 outline-none">
                 <CardHeader>
                     <CardTitle>{notesCardTitle}</CardTitle>
                 </CardHeader>
@@ -1080,7 +1185,7 @@ export default function BekkiResultFormBase({
             </Card>
 
             {/* 点検写真 */}
-            <Card>
+            <Card id="place-photos" tabIndex={-1} className="scroll-mt-4 outline-none">
                 <CardContent className="pt-6">
                     <CameraInput itiranId={itiranId} />
                 </CardContent>
@@ -1101,7 +1206,7 @@ export default function BekkiResultFormBase({
                 </Button>
                 {saveMessage && (
                     <span className="text-sm text-slate-500 flex items-center gap-1">
-                        {saveMessage.includes("オフライン") && <WifiOff className="w-3.5 h-3.5 text-amber-500" />}
+                        {unsent && <WifiOff className="w-3.5 h-3.5 text-amber-500" />}
                         {saveMessage}
                     </span>
                 )}
@@ -1109,8 +1214,9 @@ export default function BekkiResultFormBase({
 
             {error && <p className="text-sm text-red-600">{error}</p>}
 
-            {/* スマホの画面下の帯（保存・プレビュー・表へ移動・保存の状態） */}
-            <FormActionBar onSave={handleSave} onPreview={handlePreview} busy={busy} saving={saving} previewing={loadingPreview} message={saveMessage} error={error} />
+            <SaveNotice info={saveNotice} unconfirmed={confirmation === "todo"} confirmed={confirmation === "done" ? `確かめ済みです（否 ${badRows.length} 行）` : null} next={next} onGo={goToConfirm} onClose={closeSaveNotice} />
+            {/* スマホの画面下の帯（保存・プレビュー・行をさがす・保存の状態・確かめ忘れ） */}
+            <FormActionBar onSave={handleSave} onPreview={handlePreview} busy={busy} saving={saving} previewing={loadingPreview} message={saveMessage} finder={finder} reminder={remind && confirmation === "todo" ? { text: "「確かめました」がまだです", onPress: goToConfirm } : null} goal={!remind && confirmation === "todo" ? { text: "最後の確かめへ", onPress: goToConfirm } : null} next={remind && confirmation !== "todo" && !unsent ? { href: next.href, text: "次へ進む" } : null} error={error} />
         </div>
     )
 }

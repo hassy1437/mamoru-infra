@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<SmokeControlBekki18Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -81,7 +83,6 @@ export default function SmokeControlBekki18Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="排煙設備点検票（別記様式18）"
             iframeTitle="排煙設備点検票（別記様式18）PDFプレビュー"
             apiPath="/api/generate-smoke-control-bekki18-pdf"
             dbTable="inspection_smoke_control_bekki18"

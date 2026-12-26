@@ -27,6 +27,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<LeakageFireAlarmBekki12Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力） */
+    next: { href: string; label: string }
 }
 
 const PAGE1_ITEMS = [
@@ -65,7 +67,6 @@ export default function LeakageFireAlarmBekki12Form(props: Props) {
     return (
         <BekkiResultFormBase
             {...props}
-            title="漏電火災警報器点検票（別記様式12）"
             iframeTitle="漏電火災警報器点検票（別記様式12）PDFプレビュー"
             apiPath="/api/generate-leakage-fire-alarm-bekki12-pdf"
             dbTable="inspection_leakage_fire_alarm_bekki12"

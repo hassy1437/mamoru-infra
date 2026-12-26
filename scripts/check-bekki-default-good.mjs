@@ -94,13 +94,23 @@ const BRIEF_WIRES = [
     ["取り消すと初期値の印に戻す", /const markUnconfirmed = \(\) => \{ setJudgmentsDefaulted\(true\); setConfirmedFor\(null\) \}/],
     ["押した点検の ID を保存する", /\n        judgments_confirmed_for: confirmedFor,\n/],
     ["押した点検の ID を控えから戻す", /setConfirmedFor\(judgmentsConfirmedFor\(p\)\)/],
-    ["空欄に戻したら確かめ済みを外す", /if \(field === "judgment" && value === "" && confirmation === "done"\) \{\n            markUnconfirmed\(\)/],
+    ["空欄に戻したら確かめ済みを外す", /if \(field === "judgment" && value === "" && confirmation === "done"(?: && !mayStayBlank\(key, index\))?\) \{\n            markUnconfirmed\(\)/],
     ["様式の「すべて良」で確かめ済みを外す", /const applyGoodToBlanks = [^\n]*\n(?:        [^\n]*\n)*?        markUnconfirmed\(\)\n    \}/],
     ["表の「すべて良」で確かめ済みを外す", /const markAllGood = [^\n]*\n(?:        [^\n]*\n)*?        markUnconfirmed\(\)\n    \}/],
 ]
 
+/** 共通ベースだけの配線: 見直す行ができる変更（総合点検もすることにした・自動試験機能のチェックを外した・機器点検に変えて総合点検の行に「良」が残った）で、確かめ済みを外す */
+const BASE_WIRES = [
+    ["確かめたあとで見直す行ができたら確かめ済みを外す", /const unconfirmIf = [^\n]*\n        if \(!needsReview \|\| confirmation !== "done"\) return\n        markUnconfirmed\(\)/],
+    ["点検種別を変えたとき", /const changeInspectionType = [^\n]*\n        setInspectionType\(next\)\n[^\n]*\n        const goodLeft = kikiOnlySogo\(form, next, judgmentSections\)\?\.goodCount \?\? 0\n        unconfirmIf\(sogo === null \? goodLeft > 0 : !isKikiOnlyInspection\(next\)\)/],
+    ["設備情報（自動試験機能）を変えたとき", /const changeExtraField = [^\n]*\n(?:        [^\n]*\n)*?        unconfirmIf\(/],
+]
+
 function wiring(src) {
     const problems = []
+    for (const [label, re] of BASE_WIRES) if (!re.test(src.base)) problems.push(`共通ベース: ${label} が無い`)
+    // ★共通ベース（15 様式）と消火器は「確かめました」が表の最後の箱にある。印（brief）が消えると、上の守りがまるごと外れる
+    if (!BRIEF.test(src.base)) problems.push("共通ベース: 案内を短くした形（brief）でない")
     for (const [name, s] of [["共通ベース", src.base], ...src.custom]) {
         if (BRIEF.test(s)) for (const [label, re] of BRIEF_WIRES) if (!re.test(s)) problems.push(`${name}: 案内を短くしたのに、${label} が無い`)
     }
@@ -155,6 +165,11 @@ if (SELF_TEST) {
         ["専用フォーム（別記7）が保存した様式にも入れる", "custom", "                fresh={savedPayload == null}\n", "                fresh={true}\n", `${halogen}: 新しい様式だけ が無い`],
         ["専用フォーム（別記7）が印を保存しない", "custom", "        judgments_defaulted: judgmentsDefaulted,\n", "", `${halogen}: 印を保存する が無い`],
         ["共通ベースが確かめを受けない", "base", "                onDefaultedChange={setJudgmentsDefaulted}\n", "", "共通ベース: 確かめを受ける が無い"],
+        ["共通ベースに、確かめの箱が無い", "base", "            <BekkiConfirmBox\n", "            <Gone\n", "共通ベース: 案内を短くしたのに、「確かめました」の箱を置く"],
+        ["共通ベースが、空欄に戻しても確かめ済みのまま", "base", `value === "" && confirmation === "done"`, "false", "共通ベース: 案内を短くしたのに、空欄に戻したら"],
+        ["共通ベースが、総合点検もすることにしても確かめ済みのまま", "base", "        unconfirmIf(sogo === null ? goodLeft > 0 : !isKikiOnlyInspection(next))\n", "        unconfirmIf(goodLeft > 0)\n", "共通ベース: 点検種別を変えたとき"],
+        ["共通ベースが、機器点検に変えて総合点検の「良」が残っても確かめ済みのまま", "base", "sogo === null ? goodLeft > 0 : !isKikiOnlyInspection(next)", "sogo !== null && !isKikiOnlyInspection(next)", "共通ベース: 点検種別を変えたとき"],
+        ["共通ベースの案内の形（brief）が外れる", "base", "                brief\n", "", "共通ベース: 案内を短くした形"],
         ["ボタンが毎回入れる（1 回だけでない）", "button", "if (!fresh || autoApplied.current) return", "if (!fresh) return", "ボタン: 新しい様式だけ・1 回だけ"],
         ["ボタンが入れても印を立てない", "button", "        onDefaultedChange?.(true)\n", "", "ボタン: 入れたのに印を立てていない"],
         ["出力前の確認が知らせない", "readiness", "isJudgmentsDefaulted(payload)", "false", "出力前の確認"],

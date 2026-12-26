@@ -44,16 +44,20 @@ describe("80: 確定済みの表示", () => {
 })
 
 describe("81: 入力欄の読み上げの名前", () => {
-    const FORMS = [
-        "bekki-result-form-base", "shokaki-bekki1-form", "shokasen-bekki2-form", "sprinkler-bekki3-form", "water-spray-bekki4-form",
-        "foam-bekki5-form", "inert-gas-bekki6-form", "halogen-bekki7-form", "powder-bekki8-form",
-    ]
+    // ★消火器のほかの 22 様式は、全部この共通ベースを使う（src/lib/bekki-content-rows.test.ts が数を見る）
+    const FORMS = ["bekki-result-form-base", "shokaki-bekki1-form"]
     it.each(FORMS)("%s: <Label> のすぐ下の入力欄に名前が無いものが無い", (name) => {
         const src = read(`src/components/${name}.tsx`)
         const bare = [...src.matchAll(/<Label>([^<{}]+)<\/Label>\s*<(Input|Textarea) (?![^>]*(?:aria-label|\bid=))/g)].map((m) => m[1])
         expect(bare).toEqual([])
         expect(src).toContain('aria-label="備考"')
         expect(src).toContain('aria-label="点検者の電話番号"')
+    })
+    it("容器ごとの点検結果: 入力欄すべてに名前（スマホは「n 本目の」、パソコンは列の見出し）", () => {
+        const src = read("src/components/cylinder-table.tsx")
+        const inputs = [...src.matchAll(/<Input\b[\s\S]*?\/>/g)].map((m) => m[0])
+        expect(inputs.length).toBeGreaterThan(0)
+        for (const s of inputs) expect(s).toMatch(/aria-label=/)
     })
     it("免状の表: 入力欄すべてに名前（免状の種類＋欄）", () => {
         const src = read("src/components/license-editor.tsx")

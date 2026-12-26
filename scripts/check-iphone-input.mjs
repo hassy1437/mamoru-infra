@@ -21,9 +21,11 @@ import path from "path"
 const ROOT = process.cwd()
 const SELF_TEST = process.argv.includes("--self-test")
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8")
-const FORMS = ["bekki-result-form-base", "shokaki-bekki1-form", "shokasen-bekki2-form", "sprinkler-bekki3-form", "water-spray-bekki4-form",
-    "foam-bekki5-form", "inert-gas-bekki6-form", "halogen-bekki7-form", "powder-bekki8-form"].map((n) => `src/components/${n}.tsx`)
-const CYLINDER_FORMS = ["inert-gas-bekki6-form", "halogen-bekki7-form", "powder-bekki8-form"].map((n) => `src/components/${n}.tsx`)
+// ★消火器のほかの 22 様式は、全部この共通ベースが描く（2026-12-26）
+const BASE = "src/components/bekki-result-form-base.tsx"
+const FORMS = [BASE, "src/components/shokaki-bekki1-form.tsx"]
+// 容器ごとの点検結果（別記6・7・8 の その5）
+const CYLINDER = "src/components/cylinder-table.tsx"
 const CSS = "src/app/globals.css"
 const JUDGE = "src/components/judgment-buttons.tsx"
 const FIELD = "src/components/field-touch-inputs.tsx"
@@ -48,7 +50,7 @@ const NUMERIC_PLACEHOLDERS = ["吐出量(L/min)", "吐出圧力(MPa)", "電流(A
 const FORM_PAGES = fs.readdirSync(path.join(ROOT, "src/app/inspection/[id]/itiran/[itiranId]"), { withFileTypes: true })
     .filter((d) => d.isDirectory() && fs.existsSync(path.join(ROOT, "src/app/inspection/[id]/itiran/[itiranId]", d.name, "page.tsx")))
     .map((d) => `src/app/inspection/[id]/itiran/[itiranId]/${d.name}/page.tsx`)
-const ALL = [...new Set([...FORMS, CSS, JUDGE, FIELD, BAR, AUTO, CAMERA, CRUMB, NAV, MEASURE, ITIRAN, DEVICE, LICENSE, SOUKATSU, SOUKATSU_RESULT, SOUKATSU_EDIT, CHOICE, ACTION, ...FORM_PAGES])]
+const ALL = [...new Set([...FORMS, CYLINDER, CSS, JUDGE, FIELD, BAR, AUTO, CAMERA, CRUMB, NAV, MEASURE, ITIRAN, DEVICE, LICENSE, SOUKATSU, SOUKATSU_RESULT, SOUKATSU_EDIT, CHOICE, ACTION, ...FORM_PAGES])]
 
 /** <Input ... /> を 1 つずつ（属性に => があるので正規表現の [^>] では切れない） */
 const inputsOf = (src) => {
@@ -82,13 +84,21 @@ function check(files) {
     if (!/placeholder="電話番号を入力"\n\s*type="tel"/.test(files[ITIRAN])) problems.push(`${ITIRAN}: 点検者一覧表の電話番号で電話のキーボードが出ない`)
     if (!/type="date"\n\s*value=\{toDateInputValue\(h\.date\)\}/.test(files[MEASURE])) problems.push(`${MEASURE}: 測定ごとの点検年月日が日付を選ぶ欄でない（「/」まで打つ）`)
     // 3. 繰り返し
-    for (const f of CYLINDER_FORMS) {
-        const src = files[f]
-        if (!/const copySpecFromPrevious = /.test(src) || !/onClick=\{\(\) => copySpecFromPrevious\(idx\)\}/.test(src)) problems.push(`${f}: その5 に「前の容器と同じ仕様」が無い`)
-        if (!/\{\/\* 測定 1-[46][^*]*2 列に並べる[^*]*\*\/\}\n\s*<div className="grid grid-cols-2 gap-x-2 gap-y-3">/.test(src)) problems.push(`${f}: その5 の測定の値を 2 列に並べていない（縦に長い）`)
+    {
+        const src = files[CYLINDER]
+        if (!src.includes("onClick={() => onRowsChange((prev) => copySpecFromPrevious(config, prev, idx))}")) problems.push(`${CYLINDER}: その5 に「前の容器と同じ仕様」が無い`)
+        if (!/<div className="grid grid-cols-2 gap-2 border-t[^"]*">\n\s*\{measures\.map\(\(n\) => \(/.test(src)) problems.push(`${CYLINDER}: その5 の測定の値を 2 列に並べていない（縦に長い）`)
+        // ★空の容器まで並べると、全部書くのかと思ってやめる。書いた容器だけを出し、押すと 1 本増える
+        if (!src.includes("{rows.slice(0, shown).map(") || !src.includes("onClick={() => setOpened(shown + 1)}")) problems.push(`${CYLINDER}: スマホで空の容器まで全部並べている`)
+        if (!/inputMode=\{extra\.code \|\| extra\.numeric === false \? undefined : "decimal"\}\n\s*className="h-14 text-base"/.test(src)) problems.push(`${CYLINDER}: スマホの容器の欄で数字のキーボードが出ないか、欄が 56px 未満`)
+        const pc = src.slice(src.indexOf("<table"), src.indexOf("</table>"))
+        for (const el of inputsOf(pc)) if (/spec|s\.key|_value/.test(el) && !/inputMode="decimal"/.test(el)) problems.push(`${CYLINDER}: 表の数字の欄で数字のキーボードが出ない（タブレット）`)
     }
     if (!/const fillMarks = \(picked/.test(files[SHOKAKI]) || !/onClick=\{\(\) => fillMarks\(MARKS\.filter\(\(k\) => bulkMarks\[k\]\)\)\}/.test(files[SHOKAKI])) problems.push(`${SHOKAKI}: 種別（A〜F）をまとめて付けられない`)
-    // 4・5・8. 帯・判定のボタン・自動保存（23 様式の 9 部品）
+    // ★ホース・ポンプ性能の欄は splitInput が描く（placeholder が式なので、上の 2 では見つからない）。欄の名前は名前の一覧から描く
+    if (!/const splitInput = \([^\n]*inputMode: "decimal" \| "numeric" = "decimal"\)/.test(files[BASE]) || !/placeholder=\{placeholder\}\n\s*inputMode=\{inputMode\}/.test(files[BASE])) problems.push(`${BASE}: ホース・ポンプ性能の欄で数字のキーボードが出ない`)
+    if (!/name: "長さ\(m\)", inputMode: "decimal"[^\n]*name: "本数", inputMode: "numeric"[^\n]*name: "口径\(mm\)", inputMode: "decimal"/.test(files[BASE])) problems.push(`${BASE}: スマホのホースの欄で数字のキーボードが出ない`)
+    // 4・5・8. 帯・判定のボタン・自動保存（共通ベースと消火器）
     for (const f of FORMS) {
         const src = files[f]
         if (!/<FormActionBar onSave=\{handleSave\} onPreview=\{handlePreview\}[^\n]*error=\{error\} \/>/.test(src)) problems.push(`${f}: 画面下の帯（保存・プレビュー・表へ移動）が無い`)
@@ -141,7 +151,7 @@ function check(files) {
     for (const [f, re, label] of [[DEVICE, /<Input \{\.\.\.CODE_INPUT_PROPS\} placeholder="型式"/g, "測定機器の型式"], [LICENSE, /<Input \{\.\.\.CODE_INPUT_PROPS\}[^\n]*placeholder="交付番号"/g, "交付番号"]]) {
         if ((files[f].match(re) ?? []).length < 2) problems.push(`${f}: ${label}の欄で自動の大文字・修正を切っていない`)
     }
-    for (const f of CYLINDER_FORMS) if (!/<Input\s+\{\.\.\.CODE_INPUT_PROPS\}[^/]{0,400}placeholder="容器番号"/.test(files[f])) problems.push(`${f}: 容器番号の欄で自動の大文字・修正を切っていない`)
+    if (!/<Input \{\.\.\.CODE_INPUT_PROPS\} aria-label=\{`容器\$\{idx \+ 1\} 容器番号`\}/.test(files[CYLINDER]) || !files[CYLINDER].includes('field("cylinder_no", "容器番号", { code: true })') || !files[CYLINDER].includes("{...(extra.code ? CODE_INPUT_PROPS : {})}")) problems.push(`${CYLINDER}: 容器番号の欄で自動の大文字・修正を切っていない`)
     return problems
 }
 
@@ -159,14 +169,18 @@ if (SELF_TEST) {
         if (next === files[f]) { console.log(`自己診断: 書き換えられない: ${f} ${String(from).slice(0, 40)}`); process.exit(1) }
         return { ...files, [f]: next }
     }
-    const base = FORMS[0], inert = CYLINDER_FORMS[0]
+    const base = BASE
     const mutants = [
         ["16px をやめる", mut(CSS, "font-size: 16px;", "font-size: 14px;"), "16px にしていない"],
         ["16px をレイヤーの中へ", mut(CSS, "@media (pointer: coarse) {", "@layer base { @media (pointer: coarse) {"), "レイヤーの中"],
-        ["その5 の値の数字キーボードを外す", mut(inert, 'placeholder="例: 67.2" inputMode="decimal"', 'placeholder="例: 67.2"'), "数字のキーボードが出ない"],
+        ["その5 の値の数字キーボードを外す", mut(CYLINDER, 'extra.numeric === false ? undefined : "decimal"', "extra.numeric === false ? undefined : undefined"), "容器の欄で数字のキーボードが出ない"],
+        ["その5 の表の数字キーボードを外す", mut(CYLINDER, 'placeholder={s.placeholder} inputMode="decimal"', "placeholder={s.placeholder}"), "表の数字の欄で数字のキーボードが出ない"],
+        ["空の容器まで全部並べる", mut(CYLINDER, "rows.slice(0, shown).map(", "rows.map("), "空の容器まで全部並べている"],
+        ["容器番号の自動修正を戻す", mut(CYLINDER, 'field("cylinder_no", "容器番号", { code: true })', 'field("cylinder_no", "容器番号")'), "容器番号の欄で自動の大文字"],
+        ["ホースの欄の数字キーボードを外す", mut(base, "inputMode={inputMode}\n", ""), "ホース・ポンプ性能の欄で数字のキーボードが出ない"],
         ["点検者の TEL を文字の欄に戻す", mut(base, '<Input aria-label="点検者の電話番号" type="tel" autoComplete="tel" value={inspectorTel}', '<Input aria-label="点検者の電話番号" value={inspectorTel}'), "電話のキーボード"],
         ["測定の日付を文字の欄に戻す", mut(MEASURE, 'type="date"\n', ""), "日付を選ぶ欄でない"],
-        ["前の容器と同じ仕様を外す", mut(inert, "onClick={() => copySpecFromPrevious(idx)}", "onClick={() => {}}"), "前の容器と同じ仕様"],
+        ["前の容器と同じ仕様を外す", mut(CYLINDER, "onClick={() => onRowsChange((prev) => copySpecFromPrevious(config, prev, idx))}", "onClick={() => {}}"), "前の容器と同じ仕様"],
         ["種別のまとめ付けを外す", mut(SHOKAKI, "onClick={() => fillMarks(MARKS.filter((k) => bulkMarks[k]))}", "onClick={() => {}}"), "まとめて付けられない"],
         ["帯を外す", mut(base, "<FormActionBar onSave", "<div data-x onSave"), "画面下の帯"],
         ["判定をプルダウンに戻す", mut(base, "<JudgmentButtons\n", "<JudgmentButtonsX\n"), "判定のボタンが無い"],
@@ -178,13 +192,13 @@ if (SELF_TEST) {
         ["種類の知らせを、あるときだけ出すに戻す", mut(SHOKAKI, '<span role="status" className="text-[15px] text-slate-700">{kindStatus}</span>', '{kindStatus && <span role="status">{kindStatus}</span>}'), "あとから増える"],
         ["消えない判定を、空欄に戻せない", mut(JUDGE, 'onChange("")', "undefined"), "空欄に戻す道が無い"],
         ["判定の未入力に戻せない", mut(JUDGE, 'onChange(pressed ? "" : o.v)', "onChange(o.v)"), "値が今までと違う"],
-        ["第3 の自動保存を外す", mut(FORMS[3], "useAutoSave(payload, () => persistDraftRef.current(false), ", "void (payload, () => persistDraftRef.current(false), "), "自動保存"],
+        ["共通ベースの自動保存を外す", mut(base, "useAutoSave(payload, () => persistDraftRef.current(false), ", "void (payload, () => persistDraftRef.current(false), "), "自動保存"],
         ["切り替えた瞬間の保存を外す", mut(AUTO, 'window.addEventListener("pagehide", flush)', ""), "切り替えた瞬間"],
         ["帯の余白を外す", mut(NAV, "pb-24 sm:flex-row", "sm:flex-row"), "余白を取っていない"],
         ["第6 の下の「次へ」を外す", mut(FORM_PAGES.find((f) => f.includes("/inert-gas/")), "<ItiranFormNavBottom\n", "<ItiranFormNavBottomX\n"), "いちばん下に「次へ」が無い"],
         ["写真の見出しを横並びに戻す", mut(CAMERA, '<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">', '<div className="flex items-center justify-between">'), "縦に折れる"],
         ["戻るリンクを小さく戻す", mut(NAV, 'className="inline-flex min-h-11 items-center text-brand-600', 'className="text-brand-600'), "点検票の一覧に戻る"],
-        ["一番下の保存ボタンを小さく戻す", mut(FORMS[5], "onClick={handleSave} disabled={busy} className={SAVE_BUTTON}", 'onClick={handleSave} disabled={busy} className="bg-slate-700"'), "一番下のボタン（handleSave）"],
+        ["一番下の保存ボタンを小さく戻す", mut(base, "onClick={handleSave} disabled={busy} className={SAVE_BUTTON}", 'onClick={handleSave} disabled={busy} className="bg-slate-700"'), "一番下のボタン（handleSave）"],
         ["主な操作のボタンを小さく戻す", mut(ACTION, "h-auto min-h-14 w-full ", "h-auto min-h-10 w-full "), "高さ 56px"],
         ["総括表の指摘なし・要改善を小さく戻す", mut(SOUKATSU_RESULT, "inline-flex min-h-11 md:min-h-0 items-center gap-1 px-3", "inline-flex items-center gap-1 px-3"), "指摘なし・要改善"],
         ["総括表の編集の画面が共有のボタンを使わない", mut(SOUKATSU_EDIT, "<EquipmentResultButtons\n", "<EquipmentResultButtonsX\n"), "共有のボタン"],

@@ -63,8 +63,12 @@ function initialBlock(src) {
     return j < 0 ? null : src.slice(i, j)
 }
 
-/** `initial: { … }` の型（フォーム）。 */
-function initialType(src) {
+/**
+ * `initial: { … }` の型（フォーム）。
+ * ★`props: BekkiFormProps` で受けるフォームは、共通ベースの Props から initial を抜いた型＝共通ベースの型を見る（2026-12-26）
+ */
+function initialType(src, baseSrc) {
+    if (/\(props: BekkiFormProps\)/.test(src) && /export type BekkiFormProps = Pick<Props, "initial" \|/.test(baseSrc)) return initialType(baseSrc, "")
     const m = src.match(/\binitial:\s*\{([\s\S]*?)\n\s*\}/)
     return m ? m[1] : null
 }
@@ -155,7 +159,7 @@ function judge({ files, pageToForm }) {
     let stateful = 0
     for (const form of forms) {
         const src = files[form]
-        const type = initialType(src)
+        const type = initialType(src, files[BASE])
         if (!type) {
             problems.push(`${form}: initial の型が見つからない`)
         } else {
@@ -220,9 +224,12 @@ if (process.argv.includes("--self-test")) {
         ["包む先の期間の始まりを点検年月日に戻す（2026-10-07 以前の形）", BASE,
             "coerceString(saved.period_start, bekkiPeriodDefault(initial).start)", 'coerceString(saved.period_start, initial.inspection_date ?? "")',
             (p) => p.includes(`${BASE}: period_start の初期状態`)],
-        ["別記3 の期間の終わりを点検年月日に戻す", "src/components/sprinkler-bekki3-form.tsx",
+        ["別記1 の期間の終わりを点検年月日に戻す", "src/components/shokaki-bekki1-form.tsx",
             "coerceString(saved.period_end, bekkiPeriodDefault(initial).end)", 'coerceString(saved.period_end, initial.inspection_date ?? "")',
-            (p) => p.includes("sprinkler-bekki3-form.tsx: period_end の初期状態")],
+            (p) => p.includes("shokaki-bekki1-form.tsx: period_end の初期状態")],
+        ["共通ベースの型を使うフォーム（別記6）が、点検者の初期値を受け取る型でなくなる", "src/components/inert-gas-bekki6-form.tsx",
+            "(props: BekkiFormProps)", "(props: Partial<BekkiFormProps>)",
+            (p) => p.includes("inert-gas-bekki6-form.tsx: initial の型が見つからない")],
         ["包む先の下書きの復元で期間の始まりを点検年月日に戻す", BASE,
             "coerceString(p.period_start, bekkiPeriodDefault(initial).start)", 'coerceString(p.period_start, initial.inspection_date ?? "")',
             (p) => p.includes(`${BASE}: 下書きの復元で period_start`)],

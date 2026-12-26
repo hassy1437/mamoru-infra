@@ -34,6 +34,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 CLIENT = SRC / "lib" / "pdf-client.ts"
+# ★ここから呼んでいなければ、探索が壊れている（別記 22 様式の共通の画面・消火器の画面・全部まとめた PDF）
+MUST_USE = (
+    "src/components/bekki-result-form-base.tsx",
+    "src/components/shokaki-bekki1-form.tsx",
+    "src/lib/build-merged-report.ts",
+)
 HELPER = "pdf-request-error"
 
 # 実コードに残っていてはいけない汎用文言（ヘルパー内の説明コメントは除く）
@@ -78,9 +84,15 @@ def bad_catches(name: str, src: str) -> list[str]:
     return out
 
 
+def missing_users(users: set[str]) -> list[str]:
+    """規則 2: PDF を出す画面（MUST_USE）が、どれも fetchPdf を使っているか。"""
+    return [f"{name} が fetchPdf を使っていない" for name in MUST_USE if name not in users]
+
+
 def scan() -> tuple[list[str], dict[str, int]]:
     problems: list[str] = []
     stats = {"files": 0, "users": 0}
+    users: set[str] = set()
     files = sorted(
         p for p in SRC.rglob("*")
         if p.suffix in (".ts", ".tsx") and ".test." not in p.name and "app/api" not in p.as_posix()
@@ -93,7 +105,10 @@ def scan() -> tuple[list[str], dict[str, int]]:
             problems += [f"★pdf-client.ts 以外で fetch を呼んでいる: {x}" for x in raw_fetch_lines(rel, src)]
         if '"@/lib/pdf-client"' in src:
             stats["users"] += 1
+            users.add(rel)
             problems += bad_catches(rel, src)
+
+    problems += missing_users(users)
 
     client = CLIENT.read_text(encoding="utf-8") if CLIENT.exists() else ""
     if "export async function fetchPdf" not in client:
@@ -122,6 +137,12 @@ def self_test() -> int:
         bad.append("// fetch-ok: の行まで拾った")
     if raw_fetch_lines("x.tsx", "// fetch( はここでは呼ばない（説明）") or raw_fetch_lines("x.tsx", "const r = await fetchPdf(route, body)"):
         bad.append("説明文や fetchPdf を生の fetch と読んだ")
+    # 規則 2（1 つ欠けても、その名前を出す・全部あれば何も言わない）
+    for name in MUST_USE:
+        if missing_users(set(MUST_USE) - {name}) != [f"{name} が fetchPdf を使っていない"]:
+            bad.append(f"{name} が fetchPdf を使わなくなっても拾えない")
+    if missing_users(set(MUST_USE)):
+        bad.append("全部が fetchPdf を使っているのに拾った")
     # 規則 3（★報告書表紙のプレビューで実際に起きた形: catch { … alert("…プレビュー…") }）
     if not bad_catches("x.tsx", 'try {\n  a()\n} catch {\n  alert("報告書表紙プレビューの生成に失敗しました")\n}'):
         bad.append("catch { … } の一言の文言を拾えない")
@@ -136,7 +157,7 @@ def self_test() -> int:
         for b in bad:
             print(f"  - {b}")
         return 1
-    print("  陽性対照: 生の fetch・catch { } の一言・catch (err) の一言を拾う")
+    print("  陽性対照: 生の fetch・fetchPdf を使わなくなった画面・catch { } の一言・catch (err) の一言を拾う")
     print("  陰性対照: // fetch-ok:・説明文・fetchPdf・pdfErrorText を通した catch・PDF と関係のない catch は拾わない")
     print("SELF_TEST_OK")
     return 0
@@ -147,7 +168,7 @@ def main() -> int:
         return self_test()
     problems, stats = scan()
     print(f"src の画面・ライブラリ {stats['files']} ファイル / fetchPdf を使うファイル {stats['users']}")
-    if stats["files"] < 50 or stats["users"] < 10:
+    if stats["files"] < 50 or stats["users"] < len(MUST_USE):
         problems.append(f"走査の対象が少なすぎる（{stats}）。探索が壊れている可能性")
     if problems:
         print("\nNG:")

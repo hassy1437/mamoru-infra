@@ -14,9 +14,11 @@
 #      ★数値欄と判断した根拠は「単位が刷り込まれている」こと。刷り込みが何も無い
 #        セルを数値欄と宣言しているなら、その根拠が無い＝分類の誤り
 #   3. 宣言したキーがそのルートの payload に存在する
-#   4. ★共通ベースの 15 様式: 内容のセルに何か刷ってある行は、スマホの画面で欄をはじめから開いておく
+#   4. ★共通ベースの 22 様式: 内容のセルに何か刷ってある行は、スマホの画面で欄をはじめから開いておく
 #      （src/lib/bekki-content-rows.ts・2026-12-26）。畳んだままだと「種接地」だけが紙に残っても気づけない。
 #      見出し行と、選ぶ欄（src/lib/bekki-choice-rows.ts・いつも開いている）は除く
+#   5. ★画面の欄の名前に出す単位（BEKKI_UNIT_NAMES・「数字（MPa）」）が、紙の刷り込みと同じ（2026-12-26）。
+#      単位を間違えると、kg の欄に L の数字を書かせてしまう。2〜3 個に分かれる行（電圧と電流・ホースなど）は欄ごとに名前が付くので、ここには無い
 #
 # 使い方: python scripts/check-numeric-rows-declaration.py [--self-test]
 import glob
@@ -24,6 +26,7 @@ import io
 import os
 import re
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from classify_numeric_rows_lib import printed_by_row  # noqa: E402
@@ -125,6 +128,35 @@ def content_rows_problems(src):
     return problems, seen
 
 
+def plain_unit(text):
+    """刷り込みから、単位でない字（設定圧力・作動圧力・種類を書く括弧）と書き方の違いを除く"""
+    t = unicodedata.normalize("NFKC", text)
+    t = re.sub(r"\(泡第[^)]*\)", "", t)
+    t = re.sub(r"\s|設定圧力|作動圧力|[()]", "", t)
+    # 水量の「m3」は、上付きの 3 が別の行として読めて「mP3」になる（P は雛形の飾りの字）
+    return {"mP3": "m3"}.get(t, t)
+
+
+def unit_names_problems(src):
+    """画面の欄の名前に出す単位が、紙の刷り込みと同じか"""
+    m = re.search(r"export const BEKKI_UNIT_NAMES\b[^=]*=\s*\{([\s\S]*?)\n\}", src)
+    if not m:
+        raise SystemExit("★BEKKI_UNIT_NAMES が見つからない（書き方が変わった）")
+    problems, seen = [], 0
+    for name, body in re.findall(r'"/api/([\w.-]+)":\s*\{(.*)\},?$', m.group(1), re.M):
+        printed = printed_by_row(f"src/app/api/{name}/route.ts")
+        for key, inner in re.findall(r"(page\d_rows):\s*\{([^}]*)\}", body):
+            for i, unit in re.findall(r'(\d+):\s*"([^"]+)"', inner):
+                seen += 1
+                text = printed.get((key, int(i))) or ""
+                kind = next((k for k in ("設定圧力", "作動圧力") if k in unit), None)
+                if plain_unit(unit) != plain_unit(text):
+                    problems.append(f"{name}: {key}[{i}] の単位を画面で「{unit}」と出すが、紙の刷り込みは「{text}」")
+                elif (kind or "") != next((k for k in ("設定圧力", "作動圧力") if set(k) <= set(text)), ""):
+                    problems.append(f"{name}: {key}[{i}] は紙の刷り込みが「{text}」なのに、画面の欄の名前が「{unit}」")
+    return problems, seen
+
+
 def self_test():
     """★宣言を壊したら落ちることを確かめる（両方向）。"""
     problems, total = run()
@@ -166,6 +198,20 @@ def self_test():
             print(f"自己診断: {label} → 検出できない")
             return 1
         print(f"  陽性対照: {label} → 検出")
+    if unit_names_problems(content)[0]:
+        print("自己診断: 単位の名前が既にNG（陰性対照が成立しない）")
+        for p in unit_names_problems(content)[0]:
+            print("   ", p)
+        return 1
+    for label, before, after in [
+        ("kg の行を L と出す", '12: "kg"', '12: "L"'),
+        ("設定圧力の行を作動圧力と出す", '11: "設定圧力（MPa）"', '11: "作動圧力（MPa）"'),
+        ("L/min の行を MPa と出す", '27: "L/min"', '27: "MPa"'),
+    ]:
+        if before not in content or not unit_names_problems(content.replace(before, after, 1))[0]:
+            print(f"自己診断: {label} → 検出できない")
+            return 1
+        print(f"  陽性対照: {label} → 検出")
     print("SELF_TEST_OK")
     return 0
 
@@ -175,8 +221,9 @@ if __name__ == "__main__":
         sys.exit(self_test())
     problems, total = run()
     more, seen = content_rows_problems(io.open(CONTENT_ROWS, encoding="utf-8").read())
-    problems += more
-    print(f"NUMERIC_ROWS の宣言 {total} 行・画面で開いておく行（刷り込みのある {seen} 行）を検査")
+    units, named = unit_names_problems(io.open(CONTENT_ROWS, encoding="utf-8").read())
+    problems += more + units
+    print(f"NUMERIC_ROWS の宣言 {total} 行・画面で開いておく行（刷り込みのある {seen} 行）・欄の名前に出す単位 {named} 行を検査")
     if problems:
         print("★NG:")
         for p in problems:

@@ -89,6 +89,22 @@ describe("直したとき", () => {
         expect(await open({ memo: "前" }).save({ memo: "後" }, AUTO)).toEqual({ where: "server" })
         expect(device.get(KEY)?.syncedAt).toBeTruthy()
     })
+    it("★「電波あり」のまま届かなかったときは、端末に残したと返す（端末にも残せなければ、失敗と返す）", async () => {
+        const { env, open, memoOn, device } = setup()
+        for (const message of ["TypeError: Failed to fetch", "TypeError: Load failed", "NetworkError when attempting to fetch resource."]) {
+            env.error = { message }
+            expect(await open({ memo: "前" }).save({ memo: message }, AUTO)).toEqual({ where: "device" })
+            expect(memoOn(KEY)).toBe(message)
+            expect(device.get(KEY)?.syncedAt).toBeUndefined()
+        }
+        env.deviceBroken = true
+        expect((await open({ memo: "前" }).save({ memo: "後" }, AUTO)).where).toBe("failed")
+    })
+    it("サーバーが断ったときは、端末に残っていても失敗と返す（待っても入らない）", async () => {
+        const { env, open } = setup()
+        env.error = { message: "new row violates row-level security policy" }
+        expect(await open({ memo: "前" }).save({ memo: "後" }, AUTO)).toEqual({ where: "failed", error: env.error })
+    })
     it("★送っているあいだに入力が増えたら、印を付けない。次の保存で付く", async () => {
         const { env, device, open, memoOn } = setup()
         const saver = open({ memo: "前" })

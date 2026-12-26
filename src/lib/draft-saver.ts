@@ -7,6 +7,7 @@ import {
     type DraftBody,
     type DraftRecord,
 } from "@/lib/draft-rules"
+import { isUnreachable } from "@/lib/error-messages"
 import { lastSavedOf, rememberSaved } from "@/lib/last-saved"
 
 /**
@@ -15,7 +16,7 @@ import { lastSavedOf, rememberSaved } from "@/lib/last-saved"
  *
  * ■ save の返す値
  *   server … サーバーに入った
- *   device … 圏外なので、この端末にだけ残した
+ *   device … 圏外か電波が弱くて届かなかったので、この端末にだけ残した
  *   none   … 何も直していないので、送らなかった（圏外・サーバーのほうが新しい）
  *   failed … どちらにも残せなかった、またはサーバーが断った（error にその理由。圏外で端末にも残せなければ error は null）
  */
@@ -121,7 +122,8 @@ export class DraftSaver<P extends Payload> {
         sending.set(this.key, (sending.get(this.key) ?? 0) + 1)
         const { error } = await this.server.upsert({ ...body, updated_at: updatedAt })
             .finally(() => sending.set(this.key, (sending.get(this.key) ?? 1) - 1))
-        if (error) return { where: "failed", error }
+        // ★ブラウザが「電波あり」と答えても、電波が弱くて届かないことがある。端末には残っているので、失敗とは言わない
+        if (error) return onDevice && isUnreachable(error) ? { where: "device" } : { where: "failed", error }
 
         rememberSaved(this.key, { payload, updatedAt })
         if (sending.get(this.key) === 0) {

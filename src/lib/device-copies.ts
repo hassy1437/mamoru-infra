@@ -1,7 +1,7 @@
 import { canForgetDraft, draftPayload, draftsToReview, parseDraftKey, sameJson, type StoredDraft } from "@/lib/draft-rules"
 import { forgetSaved } from "@/lib/last-saved"
 import { deleteDrafts, deletePhotos, listDrafts, listPhotoOwners, markDraftSynced } from "@/lib/local-draft"
-import { getItiranInputPageTitle } from "@/lib/itiran-input-flow"
+import { getItiranInputPageTitle, type ItiranInputStepId } from "@/lib/itiran-input-flow"
 import { formTableToStep } from "@/lib/pdf-merge-config"
 import type { createClient } from "@/lib/supabase/client"
 
@@ -95,6 +95,30 @@ export async function reconcileDrafts(client: Client, owner: string | null): Pro
     for (const d of mine) if (inServer(d)) await markDraftSynced(d.key, d.record.payload)
     await deleteDrafts(unknown.filter(inServer).map((d) => d.key))
     return complete
+}
+
+/** 自分の、まだ送れていない点検票の控えが、この端末にあるか */
+export async function hasMyUnsentForms(owner: string | null): Promise<boolean> {
+    return draftsToReview(await listDrafts(), owner).mine.length > 0
+}
+
+/**
+ * この点検の点検票のうち、自分がこの端末で書いて、まだ送れていないもの。
+ * ★あとから別の端末などで新しく保存されたものは入れない（開いてもサーバーの中身が出て、書いたものは戻らない）。
+ *   サーバーと比べられないとき（圏外）は入れる
+ */
+export async function myUnsentForms(client: Client, owner: string | null, itiranId: string): Promise<ItiranInputStepId[]> {
+    const mine = draftsToReview(await listDrafts(), owner).mine.flatMap((d) => {
+        const k = parseDraftKey(d.key)
+        const step = k?.itiranId === itiranId ? formTableToStep(k.table) : null
+        return k && step ? [{ step, table: k.table, savedAt: Date.parse(d.record.savedAt) }] : []
+    })
+    const kept = await Promise.all(mine.map(async (d) => {
+        const { data } = await client.from(d.table).select("updated_at").eq("itiran_id", itiranId).maybeSingle()
+        const at = (data as { updated_at?: string } | null)?.updated_at
+        return at && Date.parse(at) >= d.savedAt ? null : d.step
+    }))
+    return kept.filter((step) => step !== null)
 }
 
 /** アプリを開いたときの片付け（期限の過ぎたもの・ほかの人の保存済みの控え） */

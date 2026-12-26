@@ -61,6 +61,16 @@ export const coerceRow = (value: unknown): BekkiRowState => {
 }
 
 /**
+ * ホース・ノズルの行の以前の保存「長さ/本数/口径」（例 20/2/19・1 つの欄）を、3 つの欄に分ける（別記2・2026-10-20）。
+ * ★ルートも、新しい欄が空なら "/" 区切りを読む。分けても紙に出る値は変わらない
+ */
+export const splitLegacyHoseRow = (row: BekkiRowState): BekkiRowState => {
+    if (row.hose_count || row.nozzle_dia || !row.content.includes("/")) return row
+    const [len = "", count = "", dia = ""] = row.content.split("/").map((v) => v.trim())
+    return { ...row, content: len, hose_count: count, nozzle_dia: dia }
+}
+
+/**
  * 保存済み配列から `count` 行ぶんの状態を作る。
  * ★count は labels.length。描画で行を隠しても count は変わらないので値は失われない。
  */

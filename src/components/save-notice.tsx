@@ -59,7 +59,7 @@ export function SaveNotice({
                         {info.where === "server"
                             ? <CircleCheck className="h-8 w-8 shrink-0" aria-hidden="true" />
                             : <Smartphone className="h-8 w-8 shrink-0" aria-hidden="true" />}
-                        <p className="min-w-0 flex-1 text-2xl font-bold">{info.where === "server" ? "保存しました" : "この端末に残しました"}</p>
+                        <p className="min-w-0 flex-1 text-balance text-2xl font-bold">{info.where === "server" ? "保存しました" : "この端末に残しました"}</p>
                         <button type="button" onClick={onClose} aria-label="知らせを閉じる" className="-mr-2 -mt-1.5 inline-flex h-11 w-11 shrink-0 items-center justify-center">
                             <X className="h-6 w-6" aria-hidden="true" />
                         </button>

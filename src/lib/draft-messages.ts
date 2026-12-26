@@ -1,10 +1,8 @@
-import { formatJstDateTime } from "@/lib/date-utils"
+/** 点検票の保存の結果の文（src/hooks/use-form-draft.ts を使う点検票で同じ）。★スマホの幅の狭い帯に出すので短く・途中で切れても困らないように、大事なほうを先に */
+export const SAVED_ON_DEVICE_SHORT = "まだ送れていません（端末に保存）"
 
-/** 点検票の保存の結果の文（src/hooks/use-form-draft.ts を使う点検票で同じ） */
-export const savedOnDeviceText = (now = new Date()) => `ローカル保存済み (オフライン): ${formatJstDateTime(now)}`
-
-/** 幅の狭い帯に出す短い形（時刻まで出すと途中で切れて、送れていないことが読めない） */
-export const SAVED_ON_DEVICE_SHORT = "この端末に保存・まだ送れていません"
+/** まだ送れていない控えから戻したとき */
+export const RESTORED_FROM_DEVICE = "端末に残っていた分を戻しました"
 
 /** 圏外で、端末の保存先も使えないとき */
 export const NOT_SAVED_ANYWHERE =

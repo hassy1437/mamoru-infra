@@ -1,9 +1,13 @@
 "use client"
 
+import { usePathname } from "next/navigation"
 import { useEffect, useState } from "react"
 import { WifiOff } from "lucide-react"
+import { isItiranInputPath } from "@/lib/itiran-input-flow"
 
+/** 圏外のあいだ、画面のいちばん上に出す帯。★端末に控えが残るのは点検票だけ（総括表・点検者一覧などは残らないので、言わない） */
 export function OfflineIndicator() {
+    const pathname = usePathname()
     const [offline, setOffline] = useState(false)
 
     useEffect(() => {
@@ -23,9 +27,9 @@ export function OfflineIndicator() {
     if (!offline) return null
 
     return (
-        <div className="fixed top-0 left-0 right-0 z-[9999] bg-amber-500 text-white text-center py-2 px-4 text-sm font-medium flex items-center justify-center gap-2 shadow-md">
-            <WifiOff className="w-4 h-4" />
-            オフラインです — 入力内容はローカルに保存されます
+        <div className="fixed top-0 left-0 right-0 z-[9999] bg-amber-400 text-amber-950 text-center py-2 px-4 text-[15px] font-medium leading-snug flex items-center justify-center gap-2 shadow-md">
+            <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
+            {isItiranInputPath(pathname) ? "オフラインです。書いたものは、この端末に残ります" : "オフラインです"}
         </div>
     )
 }

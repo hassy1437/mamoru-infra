@@ -50,7 +50,7 @@ export const BEKKI_CHOICE_ROWS: Readonly<Record<string, Readonly<Record<string, 
 export const EQUIPMENT_SYSTEM_CHOICES: ChoiceRow = { options: opts("全域", "局所", "移動"), single: true }
 
 /** その様式のその表の選択肢の行（無ければ undefined） */
-/** rowsKey は "page2_rows" など（専用フォームは page5_rows まである） */
+/** rowsKey は "page2_rows" など（スプリンクラーは page5_rows まである） */
 export const choiceRowsOf = (apiPath: string, rowsKey: string): Readonly<Record<number, ChoiceRow>> | undefined =>
     BEKKI_CHOICE_ROWS[apiPath]?.[rowsKey]
 

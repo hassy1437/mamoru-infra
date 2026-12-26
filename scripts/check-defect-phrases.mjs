@@ -4,7 +4,7 @@
 //   ・別記の不良内容・措置内容の欄は幅 65〜95pt・文字 5.9〜6.7pt しかない。候補が長いと、業者が選んだだけで
 //     縮小の警告（⑨）や切り詰めの 422（⑧・PDF が出ず一括出力も納品も止まる）になる
 //     ＝ 候補を足した人が PDF を見ないまま入る種類。字数の上限と、実際に PDF を作って確かめる
-//   ・入力欄は別記 23 様式（共通ベース＋専用フォーム 8 本・それぞれ PC の表とスマホのカード）と総括表に散っている。
+//   ・入力欄は別記 23 様式（共通ベースと消火器の 2 本・それぞれ PC の表とスマホのカード）と総括表に散っている。
 //     1 か所でも list 属性が抜けると、その欄だけ黙って候補が出ない
 //
 // ■ 検査すること
@@ -157,10 +157,10 @@ function wiring(sources) {
         if (lists[0]?.includes("prefix=") && !/defectPhraseListId\("(bad|action)", [^,]+, phrasePrefix\)/.test(src)) problems.push(`${name}: datalist の prefix と入力欄の list の prefix が違う`)
     }
     const bekki = files.filter((f) => /\/[^/]*bekki[^/]*\.tsx$/.test(f))
-    if (bekki.length !== 9) problems.push(`別記の入力欄のある部品が ${bekki.length} 本（共通ベース＋専用フォーム 8 本＝9 のはず）`)
+    if (bekki.length !== 2) problems.push(`別記の入力欄のある部品が ${bekki.length} 本（共通ベースと消火器の 2 本のはず）`)
     if (!files.includes("src/components/soukatsu-equipment-details.tsx")) problems.push("総括表の「要改善」の不良内容・措置内容に候補が無い")
-    // 9 本 × (PC 2 欄＋スマホ 2 欄) ＋ 総括表 2 欄
-    if (inputs !== 9 * 4 + 2) problems.push(`不良内容・措置内容の入力欄が ${inputs} 個（38 のはず）＝ 拾い方が壊れたか、欄が増えた`)
+    // 2 本 × (PC 2 欄＋スマホ 2 欄) ＋ 総括表 2 欄
+    if (inputs !== 2 * 4 + 2) problems.push(`不良内容・措置内容の入力欄が ${inputs} 個（10 のはず）＝ 拾い方が壊れたか、欄が増えた`)
     return { problems, inputs, files: files.length }
 }
 
@@ -284,10 +284,10 @@ if (SELF_TEST) {
         console.log(`  陽性対照: ${label} → 検出`)
     }
     const wMutants = [
-        ["共通ベースのスマホの不良内容から候補が抜ける", "src/components/bekki-result-form-base.tsx", '                                                    list={defectPhraseListId("bad", label)}\n                                                    className="h-14 text-base"\n', '                                                    className="h-14 text-base"\n', "src/components/bekki-result-form-base.tsx: 不良内容・措置内容の入力欄に候補"],
+        ["共通ベースのスマホの不良内容から候補が抜ける", "src/components/bekki-result-form-base.tsx", '                                                        list={defectPhraseListId("bad", label)}\n                                                        className="h-14 text-base"\n', '                                                        className="h-14 text-base"\n', "src/components/bekki-result-form-base.tsx: 不良内容・措置内容の入力欄に候補"],
         ["総括表の措置内容から候補が抜ける", "src/components/soukatsu-equipment-details.tsx", '                            list={defectPhraseListId("action", "", phrasePrefix)}\n', "", "src/components/soukatsu-equipment-details.tsx: 不良内容・措置内容の入力欄に候補"],
-        ["専用フォーム（別記2）が datalist を描かない", "src/components/shokasen-bekki2-form.tsx", "            <DefectPhraseDatalists />\n", "", "src/components/shokasen-bekki2-form.tsx: 候補の datalist"],
-        ["不良内容に措置内容の候補を付ける", "src/components/halogen-bekki7-form.tsx", 'list={defectPhraseListId("bad", label)}', 'list={defectPhraseListId("action", label)}', "src/components/halogen-bekki7-form.tsx: 不良内容と措置内容の候補が逆"],
+        ["消火器が datalist を描かない", "src/components/shokaki-bekki1-form.tsx", "            <DefectPhraseDatalists />\n", "", "src/components/shokaki-bekki1-form.tsx: 候補の datalist"],
+        ["不良内容に措置内容の候補を付ける", "src/components/shokaki-bekki1-form.tsx", 'list={defectPhraseListId("bad", label)}', 'list={defectPhraseListId("action", label)}', "src/components/shokaki-bekki1-form.tsx: 不良内容と措置内容の候補が逆"],
     ]
     for (const [label, file, from, to, expect] of wMutants) {
         const src = sources.find(([n]) => n === file)?.[1]

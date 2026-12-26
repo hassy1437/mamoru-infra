@@ -5,21 +5,24 @@ import { BekkiHeadingCard, BekkiHeadingTableRow } from "@/components/bekki-headi
 import { bekkiPeriodDefault } from "@/lib/bekki-period"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useFormDraft } from "@/hooks/use-form-draft"
-import { NOT_SAVED_ANYWHERE, savedOnDeviceText } from "@/lib/draft-messages"
+import { NOT_SAVED_ANYWHERE, SAVED_ON_DEVICE_SHORT } from "@/lib/draft-messages"
 import { WRAP_CLS, bindLabelBreaks } from "@/components/row-label"
 import { Button } from "@/components/ui/button"
 import { DOWNLOAD_BUTTON, PREVIEW_BUTTON, SAVE_BUTTON } from "@/lib/action-button"
-import { applyBulkGood } from "@/lib/bekki-bulk-good"
-import { BekkiBulkGoodButton } from "@/components/bekki-bulk-good-button"
-import { isJudgmentsDefaulted } from "@/lib/bekki-default-good"
+import { applyBulkGood, countJudgments } from "@/lib/bekki-bulk-good"
+import { BekkiBulkGoodButton, fillBlanksWithGood } from "@/components/bekki-bulk-good-button"
+import { BekkiConfirmBox, CONFIRM_BOX_ID, type BadRow } from "@/components/bekki-confirm-box"
+import { confirmState, isJudgmentsDefaulted, judgmentsConfirmedFor } from "@/lib/bekki-default-good"
 import { defectPhraseListId } from "@/lib/defect-phrases"
+import { useReturnToRow } from "@/hooks/use-return-to-row"
+import { CountStepper, DefectPhraseButtons, KindFoldButton, KindGrid, KindName, OptionalField, useOpenKindRows } from "@/components/field-touch-inputs"
 import { DefectPhraseDatalists } from "@/components/defect-phrase-datalists"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { CheckCheck, Eye, FileDown, Loader2, Save } from "lucide-react"
-import { toDateInputValue, formatJstDateTime } from "@/lib/date-utils"
+import { AlertTriangle, CheckCheck, ChevronDown, Eye, FileDown, Loader2, Plus, Save } from "lucide-react"
+import { toDateInputValue, formatJstShort, formatJstTime } from "@/lib/date-utils"
 import {
     normalizeBekkiInspectorNameForPayload,
     normalizeBekkiInspectorNameForState,
@@ -37,6 +40,8 @@ import { PDF_FIT_FRAGMENT, openInAppPdfPreview, prefersInAppPdfViewer } from "@/
 import { soukatsuPdfGate } from "@/lib/pdf-gate-client"
 import { useAutoSave } from "@/hooks/use-auto-save"
 import FormActionBar from "@/components/form-action-bar"
+import { jumpTo, type FinderGroup } from "@/components/row-finder"
+import { SaveNotice, type SaveNoticeInfo } from "@/components/save-notice"
 import InspectorSyncNotice from "@/components/inspector-sync-notice"
 import { changeRowField } from "@/lib/judgment-change"
 
@@ -69,6 +74,8 @@ type SummaryRowState = {
 type ShokakiBekki1Payload = {
     /** ★判定が初期値（良）のままか（2026-10-20・録音 102・src/lib/bekki-default-good.ts） */
     judgments_defaulted?: boolean
+    /** 「確かめました」を押した点検の ID（同じファイル。前回の複製では違う ID のまま写る） */
+    judgments_confirmed_for?: string | null
     form_name: string
     fire_manager: string
     witness: string
@@ -111,6 +118,8 @@ interface Props {
     propertyId?: string | null
     savedPayload?: Partial<ShokakiBekki1Payload> | null
     savedUpdatedAt?: string | null
+    /** 次の点検票（無ければ結果出力）。保存したあとの「次へ」に使う */
+    next: { href: string; label: string }
 }
 
 const MARKS: MarkKey[] = ["A", "B", "C", "D", "E", "F"]
@@ -174,6 +183,11 @@ const PAGE2_ITEMS = [
     "水量等",
 ] as const
 
+/** ★その1・その2 に同じ名前の行（本体容器・ホース など）があるので、何の表かを添える。言葉は紙の左端の見出しから */
+const PAGE_TOPICS = { p1: "設置状況・外形", p2: "内部・機能・簡易消火用具" } as const
+
+const rowId = (page: "p1" | "p2", index: number) => `row-${page}-${index}`
+
 const createEmptyDevice = (): DeviceState => ({
     name: "",
     model: "",
@@ -225,11 +239,10 @@ const hydrateSummaryRows = (count: number, source?: unknown[]): SummaryRowState[
     return Array.from({ length: count }, (_, i) => coerceSummary(source?.[i]))
 }
 
-const formatSavedAt = (value?: string | null) => {
-    if (!value) return null
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return null
-    return formatJstDateTime(date)
+/** 「保存済み 16:04」。読めなければ null */
+const savedLabel = (value?: string | null) => {
+    const at = value ? formatJstShort(value) : ""
+    return at ? `保存済み ${at}` : null
 }
 
 export default function ShokakiBekki1Form({
@@ -239,6 +252,7 @@ export default function ShokakiBekki1Form({
     propertyId,
     savedPayload,
     savedUpdatedAt,
+    next,
 }: Props) {
     const saved = savedPayload ?? {}
 
@@ -265,17 +279,45 @@ export default function ShokakiBekki1Form({
 
     // ★判定の初期値「良」（2026-10-20・録音 102）。新しい様式は開いたときにボタンの部品が入れ、印を立てる
     const [judgmentsDefaulted, setJudgmentsDefaulted] = useState(() => isJudgmentsDefaulted(saved))
+    // ★「確かめました」の記録（決まりは src/lib/bekki-default-good.ts の confirmState）
+    const [confirmedFor, setConfirmedFor] = useState(() => judgmentsConfirmedFor(saved))
+    const confirmation = confirmState(judgmentsDefaulted, confirmedFor, itiranId)
+    const markConfirmed = () => { setJudgmentsDefaulted(false); setConfirmedFor(itiranId) }
+    /** 見ていない行・空欄の行ができたとき、取り消したとき。「初期値のまま」に戻す（出力前の確認にも出る） */
+    const markUnconfirmed = () => { setJudgmentsDefaulted(true); setConfirmedFor(null) }
+
+    // ★基本情報は、総括表・点検者一覧から入っていれば畳む。決まりは共通ベース（bekki-result-form-base.tsx）と同じで、
+    //   開閉は最初の 1 回だけ決める（入力のたびに決め直すと、入れている途中で畳まれる）
+    const basicInfoBlank = ([
+        ["名称", formName], ["所在地", location], ["点検期間（開始）", periodStart], ["点検期間（終了）", periodEnd], ["点検者 氏名", inspectorName],
+    ] as const).filter(([, v]) => v.trim() === "").map(([label]) => label)
+    const [basicInfoOpen, setBasicInfoOpen] = useState(() => basicInfoBlank.length > 0)
+
     const [saving, setSaving] = useState(false)
     const [loadingPreview, setLoadingPreview] = useState(false)
     const [loadingDownload, setLoadingDownload] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [saveMessage, setSaveMessage] = useState<string | null>(
-        formatSavedAt(savedUpdatedAt) ? `最終保存: ${formatSavedAt(savedUpdatedAt)}` : null
+        savedLabel(savedUpdatedAt)
     )
-
+    /** 「保存」を押したときの大きな知らせ */
+    const [saveNotice, setSaveNotice] = useState<SaveNoticeInfo | null>(null)
+    const closeSaveNotice = useCallback(() => setSaveNotice(null), [])
+    /** 帯の「確かめました」の知らせ・「次へ進む」を出すか（新しく開いて、まだ保存していないうちは出さない） */
+    const [remind, setRemind] = useState(savedPayload != null)
+    /** 端末にだけあって、まだ送れていないか（圏外では次の画面が開かず行き止まりになるので、「次へ進む」を出さない） */
+    const [unsent, setUnsent] = useState(false)
+    /** 前に書いたものが入っているか（案内の文を替える） */
+    const [resumed, setResumed] = useState(savedPayload != null)
+    /** いちばん新しい「まとめて付けた」（取り消しに使う）。★種類を間違えると、最大 38 行を 1 行ずつ直すことになる */
+    const [lastFill, setLastFill] = useState<{ picked: readonly MarkKey[]; p1: number[]; p2: number[] } | null>(null)
+    /** 端末の控えを見終わったか（読み直しのあと、最後に触った行へ戻すのはそのあと） */
+    const [restored, setRestored] = useState(false)
+    useReturnToRow(restored)
 
     const payload = useMemo<ShokakiBekki1Payload>(() => ({
         judgments_defaulted: judgmentsDefaulted,
+        judgments_confirmed_for: confirmedFor,
         form_name: formName,
         fire_manager: fireManager,
         witness: normalizeBekkiWitnessForPayload(witness),
@@ -296,6 +338,7 @@ export default function ShokakiBekki1Form({
         summary_rows: summaryRows,
     }), [
         judgmentsDefaulted,
+        confirmedFor,
         formName,
         fireManager,
         witness,
@@ -334,15 +377,19 @@ export default function ShokakiBekki1Form({
             }
             return false
         }
-        if (result.where === "device") setSaveMessage(savedOnDeviceText())
-        if (result.where === "server") setSaveMessage(`保存しました: ${formatJstDateTime(new Date())}`)
+        setUnsent(result.where === "device")
+        if (result.where === "device") setSaveMessage(SAVED_ON_DEVICE_SHORT)
+        if (result.where === "server") setSaveMessage(`保存済み ${formatJstTime(new Date())}`)
         return result.where
     }, [save])
 
     const handleSave = useCallback(async () => {
         setSaving(true)
-        await persistDraft()
+        setSaveNotice(null)
+        const where = await persistDraft()
         setSaving(false)
+        setRemind(true)
+        if (where === "server" || where === "device") setSaveNotice({ at: Date.now(), where })
     }, [persistDraft])
 
     const generatePdfBlob = useCallback(async () => {
@@ -438,7 +485,7 @@ export default function ShokakiBekki1Form({
     }, [])
 
     // 自動保存: 入力が止まって 5 秒後と、別のアプリに切り替えた瞬間（src/hooks/use-auto-save.ts）
-    useAutoSave(payload, () => persistDraftRef.current(false), () => setSaveMessage(`自動保存済み: ${formatJstDateTime(new Date())}`))
+    useAutoSave(payload, () => persistDraftRef.current(false), () => setSaveMessage(`自動保存済み ${formatJstTime(new Date())}`))
 
     // 控えの復元: 画面が読んだ保存より新しい控えがあれば戻す（src/hooks/use-form-draft.ts の findNewer）。
     // 完了後に restoreReadyRef を立て、以降の自動保存を許可する。
@@ -450,6 +497,7 @@ export default function ShokakiBekki1Form({
                 if (!draft) return
                 const p = draft.payload
                 setJudgmentsDefaulted(isJudgmentsDefaulted(p))
+                setConfirmedFor(judgmentsConfirmedFor(p))
                 setFormName(coerceString(p.form_name, initial.building_name ?? ""))
                 setFireManager(coerceString(p.fire_manager, initial.fire_manager_name ?? ""))
                 setWitness(normalizeBekkiWitnessForState(coerceString(p.witness)))
@@ -464,12 +512,15 @@ export default function ShokakiBekki1Form({
                 setDeviceTableRows(resolveDeviceTable(p, "plain"))
                 setPage1Rows(hydrateRows(PAGE1_ITEMS.length, p.page1_rows))
                 setPage2Rows(hydrateRows(PAGE2_ITEMS.length, p.page2_rows))
+                setLastFill(null)
                 setSummaryRows(hydrateSummaryRows(6, p.summary_rows))
-                setSaveMessage(draft.unsent ? "オフラインの下書きを復元しました" : `最終保存: ${formatSavedAt(draft.savedAt)}`)
+                setResumed(true)
+                setUnsent(draft.unsent)
+                setSaveMessage(draft.unsent ? "オフラインの下書きを復元しました" : savedLabel(draft.savedAt))
             } finally {
-                if (!cancelled) restoreReadyRef.current = true
+                if (!cancelled) { restoreReadyRef.current = true; setRestored(true) }
             }
-        }).catch(() => { if (!cancelled) restoreReadyRef.current = true })
+        }).catch(() => { if (!cancelled) { restoreReadyRef.current = true; setRestored(true) } })
         return () => { cancelled = true }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
@@ -484,34 +535,103 @@ export default function ShokakiBekki1Form({
     ) => {
         const setter = page === "p1" ? setPage1Rows : setPage2Rows
         setter((prev) => prev.map((row, i) => (i === index ? changeRowField(row, field, value) : row)))
+        // ★確かめたあとに空欄に戻したら、確かめ済みを外す（押し間違いで空いた行が「確かめ済み」のまま紙に出ない）
+        if (field === "judgment" && value === "" && confirmation === "done") {
+            markUnconfirmed()
+            setRemind(true)
+        }
+    }
+
+    const judgmentSections = [
+        { key: "page1_rows", labels: PAGE1_ITEMS, rows: page1Rows },
+        { key: "page2_rows", labels: PAGE2_ITEMS, rows: page2Rows },
+    ]
+    /** ★まとめて「良」を入れた行は、だれも見ていない。確かめ済みを外す */
+    const applyGoodToBlanks = (targets: Record<string, number[]>) => {
+        setPage1Rows((prev) => applyBulkGood(prev, targets.page1_rows))
+        setPage2Rows((prev) => applyBulkGood(prev, targets.page2_rows))
+        markUnconfirmed()
     }
 
     // ★種別（A〜F）をまとめて付ける（2026-10-20）。iPhone では行ごとに約 35 回タップしていた。
     //   種別が 1 つも付いていない行だけに付ける（付いている行・見出しの行・種別の欄が無い行は変えない）
     const [bulkMarks, setBulkMarks] = useState<Record<MarkKey, boolean>>({ A: false, B: false, C: false, D: false, E: false, F: false })
     const [bulkMarksMessage, setBulkMarksMessage] = useState<string | null>(null)
-    const applyBulkMarks = () => {
-        const picked = MARKS.filter((k) => bulkMarks[k])
+    /** 「確かめました」の箱から埋めたときの一言 */
+    const [filledFromBox, setFilledFromBox] = useState<string | null>(null)
+    const fillMarks = (picked: readonly MarkKey[]) => {
         if (!picked.length) return
-        let count = 0
-        const fill = (labels: readonly string[], rows: RowState[], limit: number) => rows.map((row, i) => {
-            if (i >= limit || isBekkiHeadingLabel(labels[i] ?? "") || MARKS.some((k) => row.marks[k])) return row
-            count += 1
-            return { ...row, marks: { ...row.marks, ...Object.fromEntries(picked.map((k) => [k, true])) } }
-        })
-        const next1 = fill(PAGE1_ITEMS, page1Rows, PAGE1_ITEMS.length)
-        const next2 = fill(PAGE2_ITEMS, page2Rows, P2_MARK_ROWS)
-        setPage1Rows(next1)
-        setPage2Rows(next2)
-        setBulkMarksMessage(count ? `${count} 行に ${picked.join("・")} を付けました` : "種別が空欄の行はありませんでした")
+        const blanks = (labels: readonly string[], rows: RowState[], limit: number) => rows.flatMap((row, i) =>
+            i >= limit || isBekkiHeadingLabel(labels[i] ?? "") || MARKS.some((k) => row.marks[k]) ? [] : [i])
+        const p1 = blanks(PAGE1_ITEMS, page1Rows, PAGE1_ITEMS.length)
+        const p2 = blanks(PAGE2_ITEMS, page2Rows, P2_MARK_ROWS)
+        const count = p1.length + p2.length
+        // ★行の数は書かない（「38 行」が消火器の本数に見えた）
+        const done = `空の行ぜんぶに ${picked.join("・")} を付けました`
+        // ★手袋の二度押し。2 回目は付ける行が無いが、1 回目の知らせと「取り消す」を消さない
+        if (!count && lastFill?.picked.join() === picked.join()) return done
+        const fill = (rows: RowState[], targets: number[]) => rows.map((row, i) => (targets.includes(i)
+            ? { ...row, marks: { ...row.marks, ...Object.fromEntries(picked.map((k) => [k, true])) } }
+            : row))
+        setPage1Rows(fill(page1Rows, p1))
+        setPage2Rows(fill(page2Rows, p2))
+        // ★付けた行が無いときは、前の回の「取り消す」を残さない（いま押した分の取り消しに見える）
+        setLastFill(count ? { picked, p1, p2 } : null)
+        setFilledFromBox(null)
+        setBulkMarksMessage(count ? done : "種類が空欄の行はありませんでした")
+        return done
+    }
+    /** まとめて付けた分だけを空に戻す。★付けたあとに自分で触った行は残す（toggleMark が対象から外す） */
+    const undoFill = () => {
+        if (!lastFill) return
+        const clear = (targets: number[]) => (rows: RowState[]) => rows.map((row, i) => (targets.includes(i)
+            ? { ...row, marks: { ...row.marks, ...Object.fromEntries(lastFill.picked.map((k) => [k, false])) } }
+            : row))
+        setPage1Rows(clear(lastFill.p1))
+        setPage2Rows(clear(lastFill.p2))
+        setLastFill(null)
+        setFilledFromBox(null)
+        setBulkMarksMessage(`付けた ${lastFill.picked.join("・")} を取り消しました`)
     }
 
+    const { isKindOpen, openKind, toggleKind } = useOpenKindRows()
     const toggleMark = (page: "p1" | "p2", index: number, key: MarkKey) => {
         const setter = page === "p1" ? setPage1Rows : setPage2Rows
         setter((prev) => prev.map((row, i) => (
             i === index ? { ...row, marks: { ...row.marks, [key]: !row.marks[key] } } : row
         )))
+        // ★自分で触った行は、まとめての取り消しで消さない（外して同じ種類を付け直した行も残す）
+        setLastFill((f) => f && { ...f, [page]: f[page].filter((i) => i !== index) })
     }
+
+    /** その行に A〜F の欄があるか（簡易消火用具の 2 行には無い） */
+    const hasMarks = (page: "p1" | "p2", i: number) => page === "p1" || i < P2_MARK_ROWS
+    const itemRows = ([["p1", PAGE1_ITEMS, page1Rows], ["p2", PAGE2_ITEMS, page2Rows]] as const).flatMap(([page, labels, rows]) =>
+        labels.map((label, i) => ({ page, i, label, row: rows[i] })).filter(({ label: l }) => !isBekkiHeadingLabel(l)))
+    // ★様式の備考 2「消火器の種別欄は、該当するものについて記入すること」。空のまま気づかずに終える人が 12 人中 11 人いた（2026-12-26 の模擬の人の試し）。
+    //   行によって該当しないこともあるので、止めずに知らせるだけにする
+    const noMarkCount = itemRows.filter(({ page, i, row }) => hasMarks(page, i) && !MARKS.some((k) => row.marks[k])).length
+    const usedMarks = MARKS.filter((k) => itemRows.some(({ row }) => row.marks[k])).join("・")
+    // ★いつも 1 行出しておく。行の中で種類を押した瞬間に、ずっと上のこの行が増えると、iPhone（Safari）では押している所がずれる
+    //   （Chrome は自動で合わせるので出ない）。全部に付くまでは「付いています」と書かない（もう付いたと思って押さない模擬の人がいた）
+    const kindStatus = bulkMarksMessage
+        ?? (noMarkCount === 0 ? `${usedMarks} が付いています` : usedMarks ? "まだ空の行があります" : "まだ付いていません")
+    // 使っている種類が 1 つだけなら、残りも同じかを 1 回で聞ける
+    const onlyKind = MARK_TYPES.find((t) => t.key === usedMarks)
+    const badRows: BadRow[] = itemRows.filter(({ row }) => row.judgment === "否").map(({ page, i, label, row }) => {
+        const marks = MARKS.filter((k) => row.marks[k]).join("")
+        const count = row.bad_count.trim(), content = row.bad_content.trim()
+        return {
+            id: rowId(page, i),
+            label,
+            text: [marks, count && `${count} 個`, content].filter(Boolean).join("・"),
+            missing: [hasMarks(page, i) && !marks && "種類", !count && "数", !content && "内容"].filter((v): v is string => Boolean(v)),
+        }
+    })
+
+    // ★スマホの集計は、入れてある種類まで（最初は 1 つ）。6 つ並べると「全部書くのか」とやめる模擬の人がいた（2026-12-26 の模擬の人の試し）
+    const [summaryOpen, setSummaryOpen] = useState(1)
+    const summaryShown = Math.max(summaryOpen, summaryRows.reduce((last, r, i) => (Object.values(r).some((v) => v.trim() !== "") ? i + 1 : last), 0))
 
     const updateSummary = (index: number, field: keyof SummaryRowState, value: string) => {
         setSummaryRows((prev) => prev.map((row, i) => (i === index ? { ...row, [field]: value } : row)))
@@ -523,21 +643,27 @@ export default function ShokakiBekki1Form({
     const markAllGood = () => {
         const setter = page === "p1" ? setPage1Rows : setPage2Rows
         setter((prev) => prev.map((row, i) => (row.judgment === "" && !isBekkiHeadingLabel(labels[i] ?? "") ? { ...row, judgment: "良" } : row)))
+        markUnconfirmed()
     }
+    // ★空欄があるときだけ出す。スマホでは表の終わりに置く（表の頭に出し入れすると、押している行がずれる）
+    const hasBlank = labels.some((label, i) => !isBekkiHeadingLabel(label) && rows[i].judgment === "")
+    const fillTableButton = (className: string) => hasBlank && (
+        <Button type="button" variant="outline" size="sm" onClick={markAllGood} className={className}>
+            <CheckCheck className="w-4 h-4 mr-1.5" />この表の空欄を良にする
+        </Button>
+    )
     return (
         <Card>
-            <CardHeader>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                        <CardTitle>{title}</CardTitle>
-                        <CardDescription>各行で種別(A〜F)、判定、不良内容、措置内容を入力してください。</CardDescription>
-                    </div>
-                    <Button type="button" variant="outline" size="sm" onClick={markAllGood} className="shrink-0 min-h-11 md:min-h-0">
-                        <CheckCheck className="w-4 h-4 mr-1.5" />この表の空欄を良にする
-                    </Button>
+            <CardHeader className="p-4 pb-2 md:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2 md:min-h-9">
+                    <CardTitle className="leading-tight">
+                        {title}
+                        <span className="ml-2 inline-block text-sm font-medium text-slate-600">{PAGE_TOPICS[page]}</span>
+                    </CardTitle>
+                    {fillTableButton("hidden shrink-0 md:inline-flex")}
                 </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="p-4 pt-0 md:p-6 md:pt-0">
                 {/* Desktop: table layout（md 以上。デスクトップは現状維持） */}
                 <div className="hidden md:block overflow-x-auto border rounded-lg">
                     <table className="min-w-[1000px] w-full text-sm">
@@ -556,7 +682,7 @@ export default function ShokakiBekki1Form({
                             {labels.map((label, idx) => isBekkiHeadingLabel(label) ? (
                                 <BekkiHeadingTableRow key={`${title}-heading-${idx}`} label={label} />
                             ) : (
-                                <tr key={`${page}-${label}`}>
+                                <tr key={`${page}-${label}`} id={`${rowId(page, idx)}-pc`} tabIndex={-1} className="outline-none">
                                     <td className={`p-2 border ${WRAP_CLS}`}>{bindLabelBreaks(label)}</td>
                                     {(noMarkFromIndex !== undefined && idx >= noMarkFromIndex) ? (
                                         <td colSpan={MARKS.length} className="p-2 border" />
@@ -617,100 +743,83 @@ export default function ShokakiBekki1Form({
                 {/* Mobile: card layout（md 未満） */}
                 <div className="md:hidden space-y-3">
                     {/*
-                      ★種別の凡例は上に固定し、各行は記号（A〜F）だけを横一列に（2026-10-20・録音 102）。
-                        以前は行ごとに「記号＋器種名」の 2 段のボタンで、器種名の長さで幅が広がり 2〜3 段に折り返していた（スクロールが長い）。
+                      ★各行の種類（A〜F）は畳み、押すと良・否の下に開く（2026-12-26）。
+                        2026-10-20（録音 102）からは凡例を上に固定して A〜F を横一列に出していたが、手袋の指では隣の種類に当たり、
+                        固定した凡例は入力欄を隠していた。まとめて付ければ、行で直すのは例外の行だけになる。
                     */}
-                    {(noMarkFromIndex === undefined || noMarkFromIndex > 0) && (
-                        <div className="sticky top-0 z-20 rounded-lg border border-slate-300 bg-white/95 px-2 py-1.5 shadow-sm backdrop-blur" aria-label="種別の凡例">
-                            <span className="text-[11px] text-slate-500">種別の凡例（該当する消火器の記号をタップ）</span>
-                            <div className="mt-0.5 grid grid-cols-6 gap-1 text-center text-[11px] leading-tight text-slate-700">
-                                {MARK_TYPES.map(({ key, label: typeLabel }) => (
-                                    <span key={key}>
-                                        <span className="block text-sm font-bold text-slate-900">{key}</span>
-                                        {typeLabel}
-                                    </span>
-                                ))}
-                            </div>
-                        </div>
-                    )}
                     {labels.map((label, idx) => {
                         if (isBekkiHeadingLabel(label)) return <BekkiHeadingCard key={`${title}-heading-${idx}-mobile`} label={label} />
                         const row = rows[idx]
                         const showMarks = noMarkFromIndex === undefined || idx < noMarkFromIndex
+                        const id = rowId(page, idx)
+                        const picked = MARK_TYPES.filter(({ key }) => row.marks[key])
+                        // 1 つなら名前まで、2 つ以上は記号だけ、無ければ「種類」
+                        const kindText = picked.length === 1 ? `${picked[0].key} ${picked[0].label}` : picked.map((t) => t.key).join("・") || "種類"
+                        const askKind = showMarks && row.judgment === "否" && picked.length === 0
+                        const kindOpen = showMarks && isKindOpen(id)
                         const showDefect = row.judgment === "否" || Boolean(row.bad_content) || Boolean(row.action_content)
                         return (
-                            <div key={`${page}-mobile-${idx}`} className="border rounded-lg p-3 space-y-2 bg-white">
-                                <div className={`font-medium text-sm text-slate-800 ${WRAP_CLS}`}>{bindLabelBreaks(label)}</div>
-
-                                {showMarks && (
-                                    // ★記号だけを横一列（6 等分・高さ 44px）。器種名は上の凡例と、読み上げ（aria-label）に
-                                    <div className="grid grid-cols-6 gap-1" role="group" aria-label="種別">
-                                        {MARK_TYPES.map(({ key, label: typeLabel }) => {
-                                            const active = row.marks[key]
-                                            return (
-                                                <button
-                                                    key={key}
-                                                    type="button"
-                                                    aria-pressed={active}
-                                                    aria-label={`${key} ${typeLabel}`}
-                                                    onClick={() => toggleMark(page, idx, key)}
-                                                    className={`min-h-11 rounded-md border text-base font-bold transition-colors ${active ? "bg-brand-600 border-brand-600 text-white" : "bg-white border-slate-300 text-slate-700"}`}
-                                                >
-                                                    {key}
-                                                </button>
-                                            )
-                                        })}
-                                    </div>
-                                )}
+                            <div key={`${page}-mobile-${idx}`} id={id} tabIndex={-1} className="scroll-mt-4 border rounded-lg p-3 space-y-2 bg-white outline-none">
+                                <div className="flex min-h-9 items-start justify-between gap-2">
+                                    <div className={`min-w-0 flex-1 pt-0.5 text-lg font-bold leading-snug text-slate-900 ${WRAP_CLS}`}>{bindLabelBreaks(label)}</div>
+                                    {showMarks && !askKind && <KindFoldButton label={label} text={kindText} open={kindOpen} onPress={() => toggleKind(id)} />}
+                                </div>
 
                                 <div className="space-y-1">
-                                    <span className="text-xs text-slate-500">判定</span>
                                     <JudgmentButtons
                                         value={row.judgment}
                                         onChange={(v) => updateRowField(page, idx, "judgment", v)}
                                         label={label}
+                                        tall
+                                        keep
                                     />
-                                    {/* 備考3: 不良時は不良個数を判定欄に記入。否のときのみ表示 */}
+                                    {(askKind || kindOpen) && (
+                                        <div className="space-y-1 pt-1">
+                                            {/* ★どちらも 1 行にする（1 つ押した瞬間に、ボタンの場所が動かない） */}
+                                            <p className={`text-[15px] font-semibold ${askKind ? "text-amber-800" : "text-slate-800"}`}>{askKind ? "どの種類ですか？" : "消火器の種類"}</p>
+                                            {/* ★聞かれて 1 つ押したあとも開いたままにする（2 つ以上選ぶ人がいる・押した所が動かない） */}
+                                            <KindGrid label={label} types={MARK_TYPES} marks={row.marks} onToggle={(k) => { openKind(id); toggleMark(page, idx, k) }} />
+                                        </div>
+                                    )}
+                                    {/* 備考3: 不良時は不良個数を判定欄に記入。否のときのみ表示。
+                                        ★欄の名前は、入れたあとも残す（欄の中の字だけだと、入れると消えて何の数か分からない）。
+                                          漢字の苦手な人もいるので、ひらがなを先に書く。打つあいだに行の名前が画面の外へ出るので、ここにも出す（2026-12-26 の模擬の人の試し） */}
+                                    {row.judgment === "否" && <p className={`pt-2 text-base font-bold ${WRAP_CLS}`}>{bindLabelBreaks(label)}の悪い所</p>}
                                     {row.judgment === "否" && (
-                                        <input
-                                            type="text"
-                                            inputMode="numeric"
-                                            pattern="[0-9]*"
-                                            value={row.bad_count}
-                                            onChange={(e) => updateRowField(page, idx, "bad_count", e.target.value.replace(/[^0-9]/g, ""))}
-                                            placeholder="不良個数"
-                                            className="w-full h-9 border border-input rounded-md bg-background px-2 text-sm"
-                                        />
+                                        <CountStepper label="いくつ（不良個数）" value={row.bad_count} onChange={(v) => updateRowField(page, idx, "bad_count", v)} />
                                     )}
                                 </div>
 
                                 {showDefect && (
                                     <div className="space-y-2">
-                                        <div className="space-y-1">
-                                            <span className="text-xs text-slate-500">不良内容</span>
+                                        <div className="space-y-2">
+                                            <span className="block text-[15px] text-slate-800">なにが わるい（不良内容）</span>
+                                            <DefectPhraseButtons label={label} value={row.bad_content} onChange={(v) => updateRowField(page, idx, "bad_content", v)} />
                                             <Input
+                                                aria-label="なにが わるい（不良内容）"
+                                                placeholder="ほかは、ここに書く"
                                                 value={row.bad_content}
                                                 onChange={(e) => updateRowField(page, idx, "bad_content", e.target.value)}
                                                 list={defectPhraseListId("bad", label)}
-                                                className="h-9 text-sm"
-                                                placeholder="不良内容"
+                                                className="h-14 text-base"
                                             />
                                         </div>
-                                        <div className="space-y-1">
-                                            <span className="text-xs text-slate-500">措置内容</span>
+                                        {/* ★ふだんは畳む。すぐ上の「なにが わるい」のつもりで、こちらに書いた人がいた（2026-12-26 の模擬の人の試し） */}
+                                        <OptionalField label="どうした（措置内容）" openLabel="どうしたかも書く（措置内容）" filled={Boolean(row.action_content)}>
                                             <Input
+                                                aria-label="どうした（措置内容）"
                                                 value={row.action_content}
                                                 onChange={(e) => updateRowField(page, idx, "action_content", e.target.value)}
                                                 list={defectPhraseListId("action", label)}
-                                                className="h-9 text-sm"
-                                                placeholder="措置内容"
+                                                className="h-14 text-base"
                                             />
-                                        </div>
+                                        </OptionalField>
                                     </div>
                                 )}
                             </div>
                         )
                     })}
+                    {fillTableButton("h-auto min-h-11 w-full whitespace-normal text-base")}
                 </div>
             </CardContent>
         </Card>
@@ -718,6 +827,21 @@ export default function ShokakiBekki1Form({
     }
 
     const busy = saving || loadingPreview || loadingDownload
+
+    // 「行をさがす」に出すもの（表の行と、ほかの入力の場所）
+    const finder: FinderGroup[] = [
+        { items: [
+            { id: "place-basic", label: "建物と点検者" },
+            { id: "place-kinds", label: "消火器の種類" },
+            { id: CONFIRM_BOX_ID, label: "最後の確かめ" },
+            { id: "place-notes", label: "備考・測定機器" },
+            { id: "place-summary", label: "集計（本数の表）" },
+            { id: "place-photos", label: "点検写真" },
+        ] },
+        { title: `その1（${PAGE_TOPICS.p1}）`, items: PAGE1_ITEMS.map((label, i) => ({ id: rowId("p1", i), label, judgment: page1Rows[i].judgment })) },
+        { title: `その2（${PAGE_TOPICS.p2}）`, items: PAGE2_ITEMS.map((label, i) => ({ id: rowId("p2", i), label, judgment: page2Rows[i].judgment })) },
+    ]
+    const goToConfirm = () => { closeSaveNotice(); jumpTo(CONFIRM_BOX_ID) }
 
     return (
         <div className="space-y-6" data-form-action-root>
@@ -732,29 +856,49 @@ export default function ShokakiBekki1Form({
                     if (next.tel !== undefined) setInspectorTel(next.tel)
                 }}
             />
-            {/* ★様式の頭に 1 つ。表ごとの「この表の空欄を良にする」は残す（#101）。消火器は点検種別の欄も総合点検の行も無い */}
+            {/* ★様式の頭は案内だけ。「確かめました」とまとめて良は、表の最後の BekkiConfirmBox に（2026-12-26）。消火器は点検種別の欄も総合点検の行も無い */}
             <BekkiBulkGoodButton
                 fresh={savedPayload == null}
                 defaulted={judgmentsDefaulted}
+                resumed={resumed}
+                confirmed={confirmation === "done"}
                 onDefaultedChange={setJudgmentsDefaulted}
+                brief
                 form="別記様式第1"
-                sections={[
-                    { key: "page1_rows", labels: PAGE1_ITEMS, rows: page1Rows },
-                    { key: "page2_rows", labels: PAGE2_ITEMS, rows: page2Rows },
-                ]}
-                onApply={(targets) => {
-                    setPage1Rows((prev) => applyBulkGood(prev, targets.page1_rows))
-                    setPage2Rows((prev) => applyBulkGood(prev, targets.page2_rows))
-                }}
+                sections={judgmentSections}
+                onApply={applyGoodToBlanks}
             />
             {/* 不良内容・措置内容の候補（自由入力のまま・src/lib/defect-phrases.ts） */}
             <DefectPhraseDatalists />
-            <Card>
-                <CardHeader>
-                    <CardTitle>消火器点検票 入力</CardTitle>
-                    <CardDescription>点検票（別記様式1）に印字する項目です。</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-5">
+            <Card id="place-basic" tabIndex={-1} className="scroll-mt-4 outline-none">
+                <button
+                    type="button"
+                    onClick={() => setBasicInfoOpen((v) => !v)}
+                    aria-expanded={basicInfoOpen}
+                    aria-controls="shokaki-basic-info"
+                    className="flex min-h-[60px] w-full items-center justify-between gap-2 px-4 py-2.5 text-left md:px-6"
+                >
+                    <span className="min-w-0">
+                        <span className="block text-sm text-slate-600">建物と点検者</span>
+                        {!basicInfoOpen && (
+                            <span className="block truncate text-base font-semibold text-slate-900">{formName}・{inspectorName}</span>
+                        )}
+                        {basicInfoBlank.length > 0 && (
+                            <span className="flex items-center gap-1 text-sm text-amber-800">
+                                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                空の欄があります（{basicInfoBlank.join("・")}）
+                            </span>
+                        )}
+                        {/* ★立会者は空でもよいので開かないが、空のまま気づかれないように見せる（共通ベースと同じ・2026-10-20） */}
+                        {!basicInfoOpen && witness.trim() === "" && <span className="block text-sm text-slate-600">立会者は未入力です</span>}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-0.5 text-[15px] text-brand-700 underline underline-offset-4">
+                        {basicInfoOpen ? "閉じる" : "見る・直す"}
+                        <ChevronDown className={`h-4 w-4 transition-transform ${basicInfoOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+                    </span>
+                </button>
+                {/* ★畳むのは hidden 属性（入力欄と値はそのまま残る） */}
+                <CardContent id="shokaki-basic-info" hidden={!basicInfoOpen} className="space-y-5 pt-2">
                     <div className="grid md:grid-cols-2 gap-4">
                         <div className="space-y-1">
                             <Label>名称</Label>
@@ -806,33 +950,42 @@ export default function ShokakiBekki1Form({
                 </CardContent>
             </Card>
 
-            <Card>
-                <CardHeader>
-                    <CardTitle>種別（A〜F）をまとめて付ける</CardTitle>
-                    <CardDescription>
-                        この建物にある消火器の種別を選んで押すと、その1・その2 で種別が空欄の行にまとめて付けます。種別が付いている行は変えません。
+            <Card id="place-kinds" tabIndex={-1} className="scroll-mt-4 outline-none">
+                <CardHeader className="p-4 pb-2 md:p-6 md:pb-3">
+                    <CardTitle>消火器の種類</CardTitle>
+                    <CardDescription className="text-sm text-slate-700">
+                        この建物にある種類を選んで、下のボタンを押します。空の行に、まとめて入ります。
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-3">
-                    <div role="group" aria-label="まとめて付ける種別" className="flex flex-wrap gap-1.5">
+                <CardContent className="space-y-3 p-4 pt-0 md:p-6 md:pt-0">
+                    <div role="group" aria-label="この建物にある消火器の種類" className="grid max-w-xl grid-cols-3 gap-2 md:grid-cols-6 md:gap-1.5">
                         {MARK_TYPES.map(({ key, label: typeLabel }) => (
                             <button
                                 key={key}
                                 type="button"
                                 aria-pressed={bulkMarks[key]}
                                 onClick={() => { setBulkMarks((m) => ({ ...m, [key]: !m[key] })); setBulkMarksMessage(null) }}
-                                className={`min-w-[44px] min-h-[44px] px-1.5 py-1 rounded-md border flex flex-col items-center justify-center leading-tight transition-colors ${bulkMarks[key] ? "bg-brand-600 border-brand-600 text-white" : "bg-white border-slate-300 text-slate-700"}`}
+                                className={`min-w-0 min-h-14 px-0 py-1 rounded-md border flex flex-col items-center justify-center leading-tight transition-colors ${bulkMarks[key] ? "bg-brand-600 border-brand-600 text-white" : "bg-white border-slate-300 text-slate-700"}`}
                             >
-                                <span className="text-sm font-bold">{key}</span>
-                                <span className="text-[10px] whitespace-nowrap">{typeLabel}</span>
+                                <span className="text-base font-bold">{key}</span>
+                                <span className="text-[13px] md:text-[11px]"><KindName text={typeLabel} /></span>
                             </button>
                         ))}
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
-                        <Button type="button" variant="outline" className="min-h-11" onClick={applyBulkMarks} disabled={!MARKS.some((k) => bulkMarks[k])}>
-                            種別が空欄の行に付ける
+                        <Button type="button" variant="outline" className={`min-h-14 w-full text-base disabled:opacity-60 md:min-h-11 md:w-auto ${MARKS.some((k) => bulkMarks[k]) ? "border-brand-600 bg-brand-600 text-white hover:bg-brand-700 hover:text-white" : ""}`} onClick={() => fillMarks(MARKS.filter((k) => bulkMarks[k]))} disabled={!MARKS.some((k) => bulkMarks[k])}>
+                            選んだ種類を付ける
                         </Button>
-                        {bulkMarksMessage && <span role="status" className="text-sm text-slate-600">{bulkMarksMessage}</span>}
+                        {/* ★開き直すと上の A〜F は選ばれていないので、付けた種類が消えたように見える。付いている種類を書く */}
+                        {/* ★「取り消す」が出ても高さを変えない（下の箱から埋めた瞬間に、上のここが伸びると画面が跳ねる） */}
+                        <div className="flex min-h-12 w-full items-center justify-between gap-3 md:min-h-11 md:w-auto">
+                            <span role="status" className="text-[15px] text-slate-700">{kindStatus}</span>
+                            {lastFill && (
+                                <button type="button" onClick={undoFill} className="inline-flex min-h-11 shrink-0 items-center px-1 text-[15px] font-medium underline underline-offset-4">
+                                    取り消す
+                                </button>
+                            )}
+                        </div>
                     </div>
                 </CardContent>
             </Card>
@@ -842,7 +995,22 @@ export default function ShokakiBekki1Form({
                 「消火器の耐圧性能」の行でも種別を付けられなかった（雛形にはその行の A〜F の欄がある・2026-10-20 の記入漏れ点検） */}
             {renderItemTable("（その2）点検結果", "p2", PAGE2_ITEMS, page2Rows, P2_MARK_ROWS)}
 
-            <Card>
+            <BekkiConfirmBox
+                state={confirmation}
+                counts={countJudgments(judgmentSections)}
+                onConfirm={markConfirmed}
+                onUndo={markUnconfirmed}
+                onFillBlanks={() => fillBlanksWithGood({ form: "別記様式第1", sections: judgmentSections, onApply: applyGoodToBlanks })}
+                badRows={badRows}
+                onGoRow={jumpTo}
+                // ★移った先から戻れるように、帯の「確かめました」の知らせも出す
+                notice={noMarkCount > 0 ? { text: "種類が空の行: ", count: `${noMarkCount} 行`, action: "種類を選ぶ", onPress: () => { setRemind(true); jumpTo("place-kinds") } } : null}
+                fill={onlyKind ? { action: `空の行も、ぜんぶ ${onlyKind.key} ${onlyKind.label}にする`, onPress: () => setFilledFromBox(fillMarks([onlyKind.key]) ?? null) } : null}
+                filled={filledFromBox && lastFill ? { text: filledFromBox, onUndo: undoFill } : null}
+                question={<><span className="inline-block">消火器をぜんぶ</span><span className="inline-block">見終わりましたか？</span></>}
+            />
+
+            <Card id="place-notes" tabIndex={-1} className="scroll-mt-4 outline-none">
                 <CardHeader>
                     <CardTitle>備考・測定機器・集計</CardTitle>
                 </CardHeader>
@@ -854,6 +1022,8 @@ export default function ShokakiBekki1Form({
 
                     <DeviceTableInputs kind="plain" rows={deviceTableRows} onChange={updateDeviceTableRow} />
 
+                    <div id="place-summary" tabIndex={-1} className="scroll-mt-4 space-y-3 border-t border-slate-200 pt-5 outline-none">
+                    <h3 className="text-base font-bold">集計<span className="inline-block">（種類ごとの本数）</span></h3>
                     {/* Desktop: 集計テーブル（md 以上、現状維持） */}
                     <div className="hidden md:block overflow-x-auto border rounded-lg">
                         <table className="min-w-[760px] w-full text-sm">
@@ -885,15 +1055,16 @@ export default function ShokakiBekki1Form({
 
                     {/* Mobile: 集計を器種別カードに（md 未満） */}
                     <div className="md:hidden space-y-3">
-                        {summaryRows.map((row, idx) => (
+                        {summaryRows.slice(0, summaryShown).map((row, idx) => (
                             <div key={`summary-mobile-${idx}`} className="border rounded-lg p-3 space-y-2 bg-white">
+                                <p className="text-[15px] font-bold">{idx + 1} 種類目</p>
                                 <div className="space-y-1">
-                                    <span className="text-xs text-slate-500">器種名</span>
+                                    <span className="text-sm text-slate-700">器種名</span>
                                     <Input
                                         value={row.kind}
                                         onChange={(e) => updateSummary(idx, "kind", e.target.value)}
-                                        className="h-9 text-sm"
-                                        placeholder="器種名"
+                                        className="h-12 text-base"
+                                        aria-label={`${idx + 1} 種類目の器種名`}
                                     />
                                 </div>
                                 <div className="grid grid-cols-3 gap-2">
@@ -905,24 +1076,31 @@ export default function ShokakiBekki1Form({
                                         ["removed", "廃棄数"],
                                     ] as const).map(([field, fieldLabel]) => (
                                         <div key={field} className="space-y-1">
-                                            <span className="text-xs text-slate-500">{fieldLabel}</span>
+                                            <span className="text-sm text-slate-700">{fieldLabel}</span>
                                             <Input
                                                 inputMode="numeric"
                                                 value={row[field]}
                                                 onChange={(e) => updateSummary(idx, field, e.target.value)}
-                                                className="h-9 text-sm"
+                                                className="h-12 text-base"
+                                                aria-label={`${idx + 1} 種類目の${fieldLabel}`}
                                             />
                                         </div>
                                     ))}
                                 </div>
                             </div>
                         ))}
+                        {summaryShown < summaryRows.length && (
+                            <Button type="button" variant="outline" className="min-h-11 w-full text-base" onClick={() => setSummaryOpen(summaryShown + 1)}>
+                                <Plus className="mr-1 h-4 w-4" aria-hidden="true" />種類を足す
+                            </Button>
+                        )}
+                    </div>
                     </div>
                 </CardContent>
             </Card>
 
             {/* 点検写真 */}
-            <Card>
+            <Card id="place-photos" tabIndex={-1} className="scroll-mt-4 outline-none">
                 <CardContent className="pt-6">
                     <CameraInput itiranId={itiranId} />
                 </CardContent>
@@ -946,8 +1124,9 @@ export default function ShokakiBekki1Form({
 
             {error && <p className="text-sm text-red-600">{error}</p>}
 
-            {/* スマホの画面下の帯（保存・プレビュー・表へ移動・保存の状態） */}
-            <FormActionBar onSave={handleSave} onPreview={handlePreview} busy={busy} saving={saving} previewing={loadingPreview} message={saveMessage} error={error} />
+            <SaveNotice info={saveNotice} unconfirmed={confirmation === "todo"} confirmed={confirmation === "done" ? `確かめ済みです（否 ${badRows.length} 行）` : null} next={next} onGo={goToConfirm} onClose={closeSaveNotice} />
+            {/* スマホの画面下の帯（保存・プレビュー・行をさがす・保存の状態・確かめ忘れ） */}
+            <FormActionBar onSave={handleSave} onPreview={handlePreview} busy={busy} saving={saving} previewing={loadingPreview} message={saveMessage} finder={finder} reminder={remind && confirmation === "todo" ? { text: "「確かめました」がまだです", onPress: goToConfirm } : null} goal={!remind && confirmation === "todo" ? { text: "最後の確かめへ", onPress: goToConfirm } : null} next={remind && confirmation !== "todo" && !unsent ? { href: next.href, text: "次へ進む" } : null} error={error} />
         </div>
     )
 }

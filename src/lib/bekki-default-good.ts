@@ -34,3 +34,31 @@ export const DEFAULT_GOOD_READINESS_MESSAGE =
 export function isJudgmentsDefaulted(payload: Record<string, unknown> | null | undefined): boolean {
     return payload?.[JUDGMENTS_DEFAULTED_KEY] === true
 }
+
+/**
+ * 「確かめました」を押した点検の ID（点検者一覧表の ID）を入れるキー（2026-12-26・消火器の点検票から）。
+ *
+ * ★judgments_defaulted が false でも「確かめた」とは限らない（この決まりより前の保存・前回の報告書の複製）。
+ *   複製は payload をそのまま写すので、ただの true だと、見ていない今回の点検票が「確かめ済み」になる。
+ *   ID を入れておけば、写した先では ID が違うので「確かめ済み」と読まない。
+ */
+export const JUDGMENTS_CONFIRMED_KEY = "judgments_confirmed_for"
+
+/** 保存してある payload の「確かめました」を押した点検の ID（無ければ null） */
+export function judgmentsConfirmedFor(payload: Record<string, unknown> | null | undefined): string | null {
+    const value = payload?.[JUDGMENTS_CONFIRMED_KEY]
+    return typeof value === "string" && value !== "" ? value : null
+}
+
+/**
+ * 確かめの状態。
+ *   todo    … 初期値のまま（「確かめました」がまだ）。★両方の印があるときはこちら（見落とさない側）
+ *   done    … この点検で「確かめました」を押した
+ *   unknown … 押したかどうかの記録が無い（前の保存・前回の複製）。★「まだです」と言い切らない
+ */
+export type ConfirmState = "todo" | "done" | "unknown"
+
+export function confirmState(defaulted: boolean, confirmedFor: string | null, itiranId: string): ConfirmState {
+    if (defaulted) return "todo"
+    return confirmedFor !== null && confirmedFor === itiranId ? "done" : "unknown"
+}

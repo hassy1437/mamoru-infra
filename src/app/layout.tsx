@@ -134,6 +134,10 @@ export default async function RootLayout({
               body.pdf-preview-open #dify-chatbot-bubble-window {
                 display: none !important;
               }
+              /* 「保存しました」の知らせ（src/components/save-notice.tsx）が出ている間は、丸いボタンを隠す（知らせのボタンに重なる） */
+              body.save-notice-open #dify-chatbot-bubble-button {
+                visibility: hidden !important;
+              }
               @media (prefers-reduced-motion: reduce) {
                 #dify-chatbot-bubble-button {
                   animation: none;

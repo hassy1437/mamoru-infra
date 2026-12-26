@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server"
 import { notFound } from "next/navigation"
 import ShokakiBekki1Form from "@/components/shokaki-bekki1-form"
 import { hasItiranInputStep, type ItiranInputStepId } from "@/lib/itiran-input-flow"
-import ItiranFormNav, { ItiranFormNavBottom } from "@/components/itiran-form-nav"
+import ItiranFormNav, { ItiranFormNavBottom, forwardOf } from "@/components/itiran-form-nav"
 import { bekkiInspectorInitial } from "@/lib/inspector-helpers"
 import { bekkiWitnessFromSoukatsu } from "@/lib/bekki-witness"
 
@@ -52,10 +52,13 @@ export default async function ShokakiBekki1Page({
 
     const inspector = bekkiInspectorInitial(itiran?.inspector1)
 
+    const forward = forwardOf(id, itiranId, CURRENT_STEP_ID, property?.equipment_types)
+
     return (
         <main className="min-h-screen bg-canvas py-4 md:py-8">
             <div className="max-w-6xl mx-auto px-4">
                 <ItiranFormNav
+                    brief
                     soukatsuId={id}
                     itiranId={itiranId}
                     currentStepId={CURRENT_STEP_ID}
@@ -80,9 +83,12 @@ export default async function ShokakiBekki1Page({
                     propertyId={soukatsu.property_id}
                     savedPayload={(saved?.payload as Record<string, unknown> | null) ?? null}
                     savedUpdatedAt={saved?.updated_at ?? null}
+                    // 知らせの中では「（別記様式2）を入力」を省く（字が大きく、途中で折れて読みにくい）
+                    next={{ href: forward.forwardHref, label: forward.forwardLabel.replace(/（別記様式[^）]*）を入力$/, "") }}
                 />
                 {/* いちばん下にも「次へ」（録音 102） */}
                 <ItiranFormNavBottom
+                    brief
                     soukatsuId={id}
                     itiranId={itiranId}
                     currentStepId={CURRENT_STEP_ID}

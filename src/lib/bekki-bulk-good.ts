@@ -149,3 +149,20 @@ export function bulkGoodResultText(plan: BulkGoodPlan): string {
     const rest = plan.skippedSogo > 0 ? `（総合点検の ${plan.skippedSogo} 行は空欄のまま）` : ""
     return `${plan.count} 行を「良」にしました${rest}`
 }
+
+export type JudgmentCounts = { good: number; bad: number; blank: number }
+
+/** 良・否・空欄の行を数える（★見出しの行と、画面で畳んでいる行は数えない） */
+export function countJudgments(sections: readonly BulkGoodSection[]): JudgmentCounts {
+    const counts: JudgmentCounts = { good: 0, bad: 0, blank: 0 }
+    for (const s of sections) {
+        s.labels.forEach((label, i) => {
+            if (isBekkiHeadingLabel(label) || s.hiddenRow?.(label, i)) return
+            const judgment = s.rows[i]?.judgment ?? ""
+            if (judgment === "良") counts.good += 1
+            else if (judgment === "否") counts.bad += 1
+            else counts.blank += 1
+        })
+    }
+    return counts
+}

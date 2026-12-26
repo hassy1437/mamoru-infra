@@ -32,7 +32,7 @@ async function main() {
   await loginPage(page, { base: BASE, env: ENV })
 
   await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 120000 })
-  await page.getByText("消火器点検票 入力").first().waitFor({ state: "visible", timeout: 120000 })
+  await page.getByText("（その1）点検結果").first().waitFor({ state: "visible", timeout: 120000 })
   await page.getByText("設置場所").filter({ visible: true }).first().waitFor({ timeout: 60000 })
   await page.waitForTimeout(1200)
   await page.screenshot({ path: path.join(OUT, "full.png"), fullPage: true })

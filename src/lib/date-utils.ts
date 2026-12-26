@@ -139,3 +139,23 @@ export function formatJstDateTime(at: string | number | Date): string {
     if (Number.isNaN(d.getTime())) return ""
     return JST_DATE_TIME.format(d)
 }
+
+const JST_TIME = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hour12: false })
+
+/** 日本時間の時刻だけ（HH:mm）。幅の狭いスマホの帯に出す「保存済み 12:22」用 */
+export function formatJstTime(at: string | number | Date): string {
+    const d = new Date(at)
+    return Number.isNaN(d.getTime()) ? "" : JST_TIME.format(d)
+}
+
+const JST_DAY = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" })
+
+/** 日本時間で、きょうなら「16:04」・ほかの日なら「12/26 16:04」（帯に入り切らず、いちばん見たい時刻が「16:…」と切れていた） */
+export function formatJstShort(at: string | number | Date, now: Date = new Date()): string {
+    const time = formatJstTime(at)
+    if (!time) return ""
+    const d = new Date(at)
+    // ★年も見る（去年の同じ日を、きょうと書かない）
+    const today = JST_DAY.format(d) === JST_DAY.format(now) && Math.abs(now.getTime() - d.getTime()) < 48 * 60 * 60 * 1000
+    return today ? time : `${JST_DAY.format(d)} ${time}`
+}

@@ -16,6 +16,8 @@
 //   3. ボタンの部品: 1 回だけ（開発時の二重の effect でも）・確かめの窓を出さずに入れる・入れたら印を立てる・
 //      「確かめました」で印を下ろす・押す所は 44px
 //   4. 出力前の確認: 印のある様式を「初期値のまま」と知らせる
+//   5. ★案内を短くした様式（brief・2026-12-26 消火器から）: 「確かめました」は表の最後の箱（bekki-confirm-box.tsx）にある。
+//      箱を置く・押した点検の ID を保存して控えからも戻す・まとめて良と空欄に戻したときに確かめ済みを外す
 //
 // 使い方: node scripts/check-bekki-default-good.mjs [--self-test]
 import fs from "fs"
@@ -31,6 +33,7 @@ const LIB = "src/lib/bekki-default-good.ts"
 const BASE = "src/components/bekki-result-form-base.tsx"
 const BUTTON = "src/components/bekki-bulk-good-button.tsx"
 const READINESS = "src/lib/report-readiness.ts"
+const CONFIRM = "src/components/bekki-confirm-box.tsx"
 // ★Windows の取り出しは CRLF。改行をそろえて読む
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/\r\n/g, "\n")
 
@@ -50,6 +53,7 @@ function loadSources() {
         base: read(BASE),
         button: read(BUTTON),
         readiness: read(READINESS),
+        confirm: read(CONFIRM),
         custom: forms.filter(([, s]) => s.includes("<BekkiBulkGoodButton")),
         baseUsers: forms.filter(([, s]) => /<BekkiResultFormBase\b/.test(s)).length,
     }
@@ -82,8 +86,27 @@ const FORM_WIRES = [
     ["確かめを受ける", /\n                onDefaultedChange=\{setJudgmentsDefaulted\}\n/],
 ]
 
+/** 案内を短くした様式だけに要る配線（★箱を置き忘れると「確かめました」がどこにも無くなる） */
+const BRIEF = /\n                brief\n/
+const BRIEF_WIRES = [
+    ["「確かめました」の箱を置く", /\n            <BekkiConfirmBox\n                state=\{confirmation\}\n[^<]*\n                onConfirm=\{markConfirmed\}\n                onUndo=\{markUnconfirmed\}\n/],
+    ["押した点検の ID を入れ、初期値の印を下ろす", /const markConfirmed = \(\) => \{ setJudgmentsDefaulted\(false\); setConfirmedFor\(itiranId\) \}/],
+    ["取り消すと初期値の印に戻す", /const markUnconfirmed = \(\) => \{ setJudgmentsDefaulted\(true\); setConfirmedFor\(null\) \}/],
+    ["押した点検の ID を保存する", /\n        judgments_confirmed_for: confirmedFor,\n/],
+    ["押した点検の ID を控えから戻す", /setConfirmedFor\(judgmentsConfirmedFor\(p\)\)/],
+    ["空欄に戻したら確かめ済みを外す", /if \(field === "judgment" && value === "" && confirmation === "done"\) \{\n            markUnconfirmed\(\)/],
+    ["様式の「すべて良」で確かめ済みを外す", /const applyGoodToBlanks = [^\n]*\n(?:        [^\n]*\n)*?        markUnconfirmed\(\)\n    \}/],
+    ["表の「すべて良」で確かめ済みを外す", /const markAllGood = [^\n]*\n(?:        [^\n]*\n)*?        markUnconfirmed\(\)\n    \}/],
+]
+
 function wiring(src) {
     const problems = []
+    for (const [name, s] of [["共通ベース", src.base], ...src.custom]) {
+        if (BRIEF.test(s)) for (const [label, re] of BRIEF_WIRES) if (!re.test(s)) problems.push(`${name}: 案内を短くしたのに、${label} が無い`)
+    }
+    const c = src.confirm
+    const box = c.slice(c.indexOf("onConfirm()"), c.indexOf("{DEFAULT_GOOD_CONFIRM_LABEL}"))
+    if (!c.includes("{DEFAULT_GOOD_CONFIRM_LABEL}") || !/\bmin-h-14\b/.test(box)) problems.push("確かめの箱: 「確かめました」が無いか、押す所が 56px 未満")
     for (const [name, s] of [["共通ベース", src.base], ...src.custom]) {
         for (const [label, re] of FORM_WIRES) if (!re.test(s)) problems.push(`${name}: ${label} が無い`)
     }
@@ -127,6 +150,7 @@ if (SELF_TEST) {
     }
     // 配線
     const halogen = "src/components/halogen-bekki7-form.tsx"
+    const SHOKAKI = "src/components/shokaki-bekki1-form.tsx"
     const mut = [
         ["専用フォーム（別記7）が保存した様式にも入れる", "custom", "                fresh={savedPayload == null}\n", "                fresh={true}\n", `${halogen}: 新しい様式だけ が無い`],
         ["専用フォーム（別記7）が印を保存しない", "custom", "        judgments_defaulted: judgmentsDefaulted,\n", "", `${halogen}: 印を保存する が無い`],
@@ -134,13 +158,20 @@ if (SELF_TEST) {
         ["ボタンが毎回入れる（1 回だけでない）", "button", "if (!fresh || autoApplied.current) return", "if (!fresh) return", "ボタン: 新しい様式だけ・1 回だけ"],
         ["ボタンが入れても印を立てない", "button", "        onDefaultedChange?.(true)\n", "", "ボタン: 入れたのに印を立てていない"],
         ["出力前の確認が知らせない", "readiness", "isJudgmentsDefaulted(payload)", "false", "出力前の確認"],
+        ["確かめの箱のボタンが小さい", "confirm", "mt-3 flex min-h-14 w-full", "mt-3 flex min-h-8 w-full", "確かめの箱"],
+        ["案内を短くした消火器に、確かめの箱が無い", SHOKAKI, "            <BekkiConfirmBox\n", "            <Gone\n", `${SHOKAKI}: 案内を短くしたのに、「確かめました」の箱を置く`],
+        ["消火器が、押した点検の ID を控えから戻さない", SHOKAKI, "setConfirmedFor(judgmentsConfirmedFor(p))", "", `${SHOKAKI}: 案内を短くしたのに、押した点検の ID を控えから戻す`],
+        ["消火器が、空欄に戻しても確かめ済みのまま", SHOKAKI, `value === "" && confirmation === "done"`, "false", `${SHOKAKI}: 案内を短くしたのに、空欄に戻したら`],
+        ["消火器が、様式の「すべて良」でも確かめ済みのまま", SHOKAKI, "applyBulkGood(prev, targets.page2_rows))\n        markUnconfirmed()\n", "applyBulkGood(prev, targets.page2_rows))\n", `${SHOKAKI}: 案内を短くしたのに、様式の「すべて良」`],
+        ["消火器が、表の「すべて良」でも確かめ済みのまま", SHOKAKI, `{ ...row, judgment: "良" } : row)))\n        markUnconfirmed()\n`, `{ ...row, judgment: "良" } : row)))\n`, `${SHOKAKI}: 案内を短くしたのに、表の「すべて良」`],
     ]
     for (const [label, where, from, to, expect] of mut) {
         let mutated
-        if (where === "custom") {
-            const s = sources.custom.find(([n]) => n === halogen)?.[1]
+        if (where === "custom" || where === SHOKAKI) {
+            const target = where === SHOKAKI ? SHOKAKI : halogen
+            const s = sources.custom.find(([n]) => n === target)?.[1]
             if (!s || !s.includes(from)) { console.log(`自己診断: 注入先が無い（${label}）`); process.exit(1) }
-            mutated = { ...sources, custom: sources.custom.map(([n, x]) => [n, n === halogen ? x.replace(from, to) : x]) }
+            mutated = { ...sources, custom: sources.custom.map(([n, x]) => [n, n === target ? x.replace(from, to) : x]) }
         } else {
             if (!sources[where].includes(from)) { console.log(`自己診断: 注入先が無い（${label}）`); process.exit(1) }
             mutated = { ...sources, [where]: sources[where].replace(from, to) }

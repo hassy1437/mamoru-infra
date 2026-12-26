@@ -26,6 +26,7 @@ const FORMS = ["bekki-result-form-base", "shokaki-bekki1-form", "shokasen-bekki2
 const CYLINDER_FORMS = ["inert-gas-bekki6-form", "halogen-bekki7-form", "powder-bekki8-form"].map((n) => `src/components/${n}.tsx`)
 const CSS = "src/app/globals.css"
 const JUDGE = "src/components/judgment-buttons.tsx"
+const FIELD = "src/components/field-touch-inputs.tsx"
 const BAR = "src/components/form-action-bar.tsx"
 const AUTO = "src/hooks/use-auto-save.ts"
 const CAMERA = "src/components/camera-input.tsx"
@@ -47,7 +48,7 @@ const NUMERIC_PLACEHOLDERS = ["吐出量(L/min)", "吐出圧力(MPa)", "電流(A
 const FORM_PAGES = fs.readdirSync(path.join(ROOT, "src/app/inspection/[id]/itiran/[itiranId]"), { withFileTypes: true })
     .filter((d) => d.isDirectory() && fs.existsSync(path.join(ROOT, "src/app/inspection/[id]/itiran/[itiranId]", d.name, "page.tsx")))
     .map((d) => `src/app/inspection/[id]/itiran/[itiranId]/${d.name}/page.tsx`)
-const ALL = [...new Set([...FORMS, CSS, JUDGE, BAR, AUTO, CAMERA, CRUMB, NAV, MEASURE, ITIRAN, DEVICE, LICENSE, SOUKATSU, SOUKATSU_RESULT, SOUKATSU_EDIT, CHOICE, ACTION, ...FORM_PAGES])]
+const ALL = [...new Set([...FORMS, CSS, JUDGE, FIELD, BAR, AUTO, CAMERA, CRUMB, NAV, MEASURE, ITIRAN, DEVICE, LICENSE, SOUKATSU, SOUKATSU_RESULT, SOUKATSU_EDIT, CHOICE, ACTION, ...FORM_PAGES])]
 
 /** <Input ... /> を 1 つずつ（属性に => があるので正規表現の [^>] では切れない） */
 const inputsOf = (src) => {
@@ -86,7 +87,7 @@ function check(files) {
         if (!/const copySpecFromPrevious = /.test(src) || !/onClick=\{\(\) => copySpecFromPrevious\(idx\)\}/.test(src)) problems.push(`${f}: その5 に「前の容器と同じ仕様」が無い`)
         if (!/\{\/\* 測定 1-[46][^*]*2 列に並べる[^*]*\*\/\}\n\s*<div className="grid grid-cols-2 gap-x-2 gap-y-3">/.test(src)) problems.push(`${f}: その5 の測定の値を 2 列に並べていない（縦に長い）`)
     }
-    if (!/const applyBulkMarks = /.test(files[SHOKAKI]) || !/onClick=\{applyBulkMarks\}/.test(files[SHOKAKI])) problems.push(`${SHOKAKI}: 種別（A〜F）をまとめて付けられない`)
+    if (!/const fillMarks = \(picked/.test(files[SHOKAKI]) || !/onClick=\{\(\) => fillMarks\(MARKS\.filter\(\(k\) => bulkMarks\[k\]\)\)\}/.test(files[SHOKAKI])) problems.push(`${SHOKAKI}: 種別（A〜F）をまとめて付けられない`)
     // 4・5・8. 帯・判定のボタン・自動保存（23 様式の 9 部品）
     for (const f of FORMS) {
         const src = files[f]
@@ -102,8 +103,20 @@ function check(files) {
     }
     if (!/const BASE = "h-auto min-h-14 w-full /.test(files[ACTION])) problems.push(`${ACTION}: 主な操作のボタンがスマホで横いっぱい・高さ 56px でない`)
     const judge = files[JUDGE]
-    if (!/onClick=\{\(\) => onChange\(pressed \? "" : o\.v\)\}/.test(judge) || !/v: "良"/.test(judge) || !/v: "否"/.test(judge)) problems.push(`${JUDGE}: 良・否のボタンの値が今までと違う（"" / 良 / 否）`)
-    if (!/className=\{`h-11 /.test(judge)) problems.push(`${JUDGE}: 判定のボタンが 44px 未満`)
+    if (!/if \(!\(pressed && keep\)\) onChange\(pressed \? "" : o\.v\)/.test(judge) || !/v: "良"/.test(judge) || !/v: "否"/.test(judge)) problems.push(`${JUDGE}: 良・否のボタンの値が今までと違う（"" / 良 / 否）`)
+    // h-11（44px）か、現場向けに高くした h-14（56px）。どちらの枝も 44px 以上であること
+    // ★keep（もう一度押しても消さない）の様式では、空欄に戻す道が別に要る（該当しない行は空欄で出す）
+    if (!/again === value && \([\s\S]*?onChange\(""\)[\s\S]*?空欄にする/.test(judge)) problems.push(`${JUDGE}: 押しても消えない判定に、空欄に戻す道が無い`)
+    if (!/className=\{`\$\{tall \? "h-14 [^"]*" : "h-11 [^"]*"\} /.test(judge)) problems.push(`${JUDGE}: 判定のボタンが 44px 未満`)
+    // 現場向けの入力（手袋の親指で押す）。前の行の欄が勝手に閉じると、iPhone では押している所が跳ねる（自動で合わせるのは Chrome だけ）
+    const field = files[FIELD]
+    if ((field.match(/\bmin-h-14\b/g) ?? []).length < 2 || (field.match(/(?<!min-)\bh-14 w-/g) ?? []).length < 2) problems.push(`${FIELD}: 種類・数・候補の押す所が 56px 未満`)
+    // ★消すと、打ち始めた 1 字めで下の欄が上へ動く／もう一度押して消えると、「見た」の確認で中身が無くなる
+    if (!field.includes("disabled={typed}") || !field.includes("onClick={() => onChange(phrase)}")) problems.push(`${FIELD}: 不良内容の候補が、打っている途中で消えるか、もう一度押すと消える`)
+    // ★まとめて付けた種類は、まとめて取り消せる（1 行ずつだと最大 38 行）
+    if ((files[SHOKAKI].match(/\bundoFill\b/g) ?? []).length < 3) problems.push(`${SHOKAKI}: まとめて付けた種類を取り消す道が無い`)
+    if (!field.includes("prev.includes(id) ? prev : [...prev, id]")) problems.push(`${FIELD}: 種類の欄を開くと、前の行の欄が閉じる`)
+    if (!/const kindStatus = bulkMarksMessage\n\s*\?\? \(noMarkCount === 0/.test(files[SHOKAKI]) || files[SHOKAKI].includes("{kindStatus && ")) problems.push(`${SHOKAKI}: 種類の知らせの行が、あとから増える`)
     const auto = files[AUTO]
     if (!/addEventListener\("visibilitychange", onVisibility\)/.test(auto) || !/addEventListener\("pagehide", flush\)/.test(auto)) problems.push(`${AUTO}: 別のアプリに切り替えた瞬間に保存しない`)
     if (!/document\.visibilityState === "hidden"/.test(auto)) problems.push(`${AUTO}: 画面に戻ったときにも保存してしまう（隠れたときだけ）`)
@@ -154,9 +167,16 @@ if (SELF_TEST) {
         ["点検者の TEL を文字の欄に戻す", mut(base, '<Input aria-label="点検者の電話番号" type="tel" autoComplete="tel" value={inspectorTel}', '<Input aria-label="点検者の電話番号" value={inspectorTel}'), "電話のキーボード"],
         ["測定の日付を文字の欄に戻す", mut(MEASURE, 'type="date"\n', ""), "日付を選ぶ欄でない"],
         ["前の容器と同じ仕様を外す", mut(inert, "onClick={() => copySpecFromPrevious(idx)}", "onClick={() => {}}"), "前の容器と同じ仕様"],
-        ["種別のまとめ付けを外す", mut(SHOKAKI, "onClick={applyBulkMarks}", "onClick={() => {}}"), "まとめて付けられない"],
+        ["種別のまとめ付けを外す", mut(SHOKAKI, "onClick={() => fillMarks(MARKS.filter((k) => bulkMarks[k]))}", "onClick={() => {}}"), "まとめて付けられない"],
         ["帯を外す", mut(base, "<FormActionBar onSave", "<div data-x onSave"), "画面下の帯"],
         ["判定をプルダウンに戻す", mut(base, "<JudgmentButtons\n", "<JudgmentButtonsX\n"), "判定のボタンが無い"],
+        ["判定のボタンを小さくする", mut(JUDGE, '"h-11 ', '"h-9 '), "判定のボタンが 44px 未満"],
+        ["現場向けの数のボタンを小さくする", mut(FIELD, "inline-flex h-14 w-16", "inline-flex h-9 w-9"), "押す所が 56px 未満"],
+        ["候補をもう一度押すと消えるに戻す", mut(FIELD, "onClick={() => onChange(phrase)}", 'onClick={() => onChange(value === phrase ? "" : phrase)}'), "もう一度押すと消える"],
+        ["まとめて付けた種類の取り消しを外す", mut(SHOKAKI, "onClick={undoFill}", "onClick={() => {}}"), "取り消す道が無い"],
+        ["種類の欄を 1 行だけ開くに戻す", mut(FIELD, "prev.includes(id) ? prev : [...prev, id]", "[id]"), "前の行の欄が閉じる"],
+        ["種類の知らせを、あるときだけ出すに戻す", mut(SHOKAKI, '<span role="status" className="text-[15px] text-slate-700">{kindStatus}</span>', '{kindStatus && <span role="status">{kindStatus}</span>}'), "あとから増える"],
+        ["消えない判定を、空欄に戻せない", mut(JUDGE, 'onChange("")', "undefined"), "空欄に戻す道が無い"],
         ["判定の未入力に戻せない", mut(JUDGE, 'onChange(pressed ? "" : o.v)', "onChange(o.v)"), "値が今までと違う"],
         ["第3 の自動保存を外す", mut(FORMS[3], "useAutoSave(payload, () => persistDraftRef.current(false), ", "void (payload, () => persistDraftRef.current(false), "), "自動保存"],
         ["切り替えた瞬間の保存を外す", mut(AUTO, 'window.addEventListener("pagehide", flush)', ""), "切り替えた瞬間"],

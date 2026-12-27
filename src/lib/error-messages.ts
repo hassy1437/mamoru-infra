@@ -14,8 +14,8 @@ const ERROR_MAP: [RegExp, string][] = [
     [/relation.*does not exist/i, "データベースのテーブルが見つかりません。管理者に連絡してください。"],
 ]
 
-/** 相手に届かなかったか（電波が弱い・切れた）。★Safari は「Load failed」、Chrome は「Failed to fetch」と書く */
-export const isUnreachable = (error: { message: string }): boolean => /failed to fetch|fetch failed|load failed|networkerror|network ?error|ERR_NETWORK/i.test(error.message)
+/** 相手に届かなかったか（電波が弱い・切れた・待ちきれずにやめた）。★Safari は「Load failed」、Chrome は「Failed to fetch」と書く */
+export const isUnreachable = (error: { message: string }): boolean => /failed to fetch|fetch failed|load failed|networkerror|network ?error|ERR_NETWORK|TimeoutError|AbortError/i.test(error.message)
 
 export function friendlyError(error: unknown): string {
     const raw = error instanceof Error ? error.message : String(error ?? "")

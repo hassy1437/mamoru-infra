@@ -27,7 +27,8 @@ const F = {
     propButtons: "src/components/property-action-buttons.tsx", start: "src/app/inspection/page.tsx",
     sForm: "src/components/soukatsu-form.tsx", confirm: "src/app/inspection/[id]/page.tsx",
     itiranPage: "src/app/inspection/[id]/itiran/page.tsx", itiranForm: "src/components/itiran-form.tsx",
-    hub: "src/app/inspection/[id]/itiran/[itiranId]/page.tsx", progress: "src/lib/inspection-progress.ts", nav: "src/components/itiran-form-nav.tsx",
+    hub: "src/app/inspection/[id]/itiran/[itiranId]/page.tsx", hubList: "src/components/itiran-progress.tsx", status: "src/lib/form-status.ts",
+    progress: "src/lib/inspection-progress.ts", nav: "src/components/itiran-form-nav.tsx",
     output: "src/app/inspection/[id]/itiran/[itiranId]/output/page.tsx", finalize: "src/components/finalize-soukatsu-button.tsx",
     deliver: "src/components/deliver-report-button.tsx", finalization: "src/lib/finalization.ts", steps: "src/lib/inspection-steps.ts",
     reports: "src/app/reports/page.tsx", reportList: "src/components/report-list.tsx",
@@ -91,11 +92,16 @@ function wiring(files) {
     hasNot(F.confirm, /次へ: 点検者一覧表を確認/, "総括表の確認画面の「次へ」が着く画面（点検票の入力）の名前でない")
     // 点検票の一覧・点検票
     has(F.hub, /<h1 className="mt-4 text-2xl font-bold text-slate-900">点検票（別記様式）の入力<\/h1>/, "点検票の一覧に見出しが無い")
-    has(F.hub, /progressSteps\.find\(\(s\) => !s\.ready \|\| s\.unconfirmed \|\| s\.defaulted\)/, "判定が初期値のままの点検票を、主のボタンが飛ばす")
-    has(F.hub, />\s*初期値のまま\s*</, "点検票の一覧で、判定が初期値のままの様式を見分けられない")
-    has(F.progress, /\.select\("id, defaulted:payload->judgments_defaulted"\)/, "点検票の進み具合が判定の初期値の印を読んでいない")
-    has(F.progress, /filter\(\(s\) => s\.ready && !s\.defaulted && !s\.unconfirmed\)\.length/, "開いただけの点検票を「完了」に数える")
-    for (const f of [F.hub, F.nav, F.output]) hasNot(f, /別記ハブに戻る|label: "別記入力"|label: "別記", href/, "同じ画面を「別記ハブ」「別記入力」「別記」と呼んでいる")
+    // ★2026-12-27: 一覧の本体は itiran-progress.tsx、数え方と次の行き先は form-status.ts に分けた（中身の確かめは form-status.test.ts）
+    has(F.hub, /<ItiranProgress soukatsuId=\{id\} itiranId=\{itiranId\} steps=\{progressSteps\} clonedAt=\{clonedAt\}>/, "点検票の一覧の画面が、進み具合を出していない")
+    has(F.status, /steps\.find\(\(s\) => !s\.unsent && \(!s\.ready \|\| s\.unconfirmed \|\| s\.defaulted\)\)/, "判定が初期値のままの点検票を、主のボタンが飛ばす")
+    has(F.status, /if \(unsent\[0\]\) return \{[^\n]*complete: false \}\n/, "まだ送れていない点検票が残っているのに、主のボタンが「結果出力へ」になる")
+    has(F.hubList, />\s*初期値のまま\s*</, "点検票の一覧で、判定が初期値のままの様式を見分けられない")
+    has(F.hubList, /step\.unsent \? \(\s*<span className=\{CHIP\}>\{step\.clash \? "残すほうを選ぶ" : "まだ送れていません"\}<\/span>/, "点検票の一覧で、まだ送れていない様式（電波を待つもの・残すほうを選ぶもの）を見分けられない")
+    has(F.progress, /\.select\("id, updated_at, defaulted:payload->judgments_defaulted"\)/, "点検票の進み具合が判定の初期値の印を読んでいない")
+    has(F.status, /export const isDone = \(s: FormStatus\): boolean => s\.ready && !s\.defaulted && !s\.unconfirmed && !s\.unsent\n/, "開いただけの点検票を「完了」に数える")
+    has(F.hubList, /shown\.filter\(isDone\)\.length/, "「完了」の数え方が、一覧だけ別になっている")
+    for (const f of [F.hub, F.hubList, F.nav, F.output]) hasNot(f, /別記ハブに戻る|label: "別記入力"|label: "別記", href/, "同じ画面を「別記ハブ」「別記入力」「別記」と呼んでいる")
     has(F.steps, /\{ label: "点検票" \},\s*\{ label: "出力・確定" \}/, "上の 1〜5 の名前が画面の名前とそろっていない（確定がどこか分からない）")
     // 結果出力・確定・納品
     has(F.output, /(←|&larr;) 点検票の一覧に戻る/, "結果出力の画面から点検票の一覧へ戻るリンクが無い")
@@ -125,8 +131,13 @@ if (SELF_TEST) {
         ["物件の保存のあと一覧に戻す", mut(F.propForm, 'router.push(savedId ? `/properties/${savedId}` : "/properties")', 'router.push("/properties")'), "その物件の画面へ行かない"],
         ["点検者一覧表の入力画面の行き先を外す", mut(F.itiranPage, "if (existing) redirect(", "if (false) redirect("), "2 つ目ができる"],
         ["保存ボタンを「保存してプレビューへ」に戻す", mut(F.itiranForm, '"保存して点検票の入力へ"', '"保存してプレビューへ"'), "プレビューへ"],
-        ["初期値のままを主のボタンが飛ばす", mut(F.hub, " || s.defaulted)", ")"), "飛ばす"],
-        ["開いただけを完了に数える", mut(F.progress, "s.ready && !s.defaulted && !s.unconfirmed", "s.ready"), "完了"],
+        ["初期値のままを主のボタンが飛ばす", mut(F.status, " || s.defaulted))", "))"), "飛ばす"],
+        ["開いただけを完了に数える", mut(F.status, "s.ready && !s.defaulted && !s.unconfirmed && !s.unsent", "s.ready"), "開いただけ"],
+        ["一覧だけ別の数え方にする", mut(F.hubList, "shown.filter(isDone).length", "shown.filter((s) => s.ready).length"), "一覧だけ別"],
+        ["一覧の画面から進み具合を外す", mut(F.hub, "<ItiranProgress soukatsuId", "<ItiranProgressX soukatsuId"), "進み具合を出していない"],
+        ["まだ送れていないのに「結果出力へ」にする", mut(F.status, "if (unsent[0]) return {", "if (false) return {"), "結果出力へ"],
+        ["「まだ送れていません」の印を外す", mut(F.hubList, '"まだ送れていません"', '""'), "まだ送れていない様式"],
+        ["ぶつかって止まっているのに、電波のせいに見せる", mut(F.hubList, 'step.clash ? "残すほうを選ぶ" : ', ""), "残すほうを選ぶもの"],
         ["戻るを「別記ハブ」に戻す", mut(F.nav, "&larr; 点検票の一覧に戻る", "&larr; 別記ハブに戻る"), "と呼んでいる"],
         ["確定の知らせを外す", mut(F.finalize, 'toast.success("確定しました。PDF の出力と納品ができるようになりました")', ""), "何も知らせない"],
         ["報告書一覧を総括表の確認画面へ戻す", mut(F.reportList, "href={resumeTarget(r.id, r.itiran_id).href}", "href={`/inspection/${r.id}`}"), "止まった所"],

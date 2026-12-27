@@ -65,7 +65,7 @@ export function SaveNotice({
                         </button>
                     </div>
                     {info.where === "device" && (
-                        <p className="mt-1 text-base font-medium">まだ送れていません。電波の届く所で、もう一度「保存」を押してください。</p>
+                        <p className="mt-1 text-base font-medium">この画面を閉じても消えません。<span className="inline-block">開いておくと、電波が戻ったときに</span><span className="inline-block">送ります。</span></p>
                     )}
                     {confirmed && <p className="mt-1 text-base font-medium">{confirmed}</p>}
                     {unconfirmed && (

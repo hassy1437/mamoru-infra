@@ -27,7 +27,7 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8")
 const FORMS = ["bekki-result-form-base", "shokaki-bekki1-form"].map((n) => `src/components/${n}.tsx`)
 const F = {
     layout: "src/app/layout.tsx", nav: "src/components/navigation-progress.tsx", css: "src/app/globals.css",
-    hub: "src/app/inspection/[id]/itiran/[itiranId]/page.tsx", soukatsu: "src/app/inspection/[id]/page.tsx",
+    hub: "src/app/inspection/[id]/itiran/[itiranId]/page.tsx", hubList: "src/components/itiran-progress.tsx", soukatsu: "src/app/inspection/[id]/page.tsx",
     sync: "src/lib/inspector-sync.ts", readiness: "src/lib/report-readiness.ts", notice: "src/components/inspector-sync-notice.tsx",
     usage: "src/components/usage-select.tsx", floor: "src/components/floor-select.tsx", cover: "src/components/soukatsu-cover-inputs.tsx",
     license: "src/components/license-editor.tsx", device: "src/components/device-table-inputs.tsx",
@@ -103,7 +103,10 @@ function wiring(files) {
     has(F.nav, /setTimeout\(\(\) => setPendingFrom\(null\), 15_000\)/, "出たまま消えないことがある（15 秒で消す）")
     has(F.css, /\.nav-progress \{\s*animation: nav-progress-in 0\.15s ease-out 0\.15s both;/, "すぐ切り替わるときにちらつく（0.15 秒待ってから出す）")
     // 2. 下にもボタン
-    has(F.hub, /いちばん下にも主の CTA[\s\S]*?href=\{primaryCta\.href\}[\s\S]*?<ItiranPdfButton/, "別記ハブのいちばん下に主の CTA と点検者一覧の PDF が無い")
+    // ★2026-12-27: 主の CTA は itiran-progress.tsx（上と下で同じもの）。その下の PDF は page.tsx
+    has(F.hubList, /\{children\}\s*\{\/\* ★いちばん下にも主の CTA[^\n]*\*\/\}\s*<div className=\{`\$\{WIDTH\} mt-6`\}>\{cta\}<\/div>\s*<\/>/, "別記ハブのいちばん下に主の CTA が無い")
+    has(F.hubList, /const cta = \(\s*<Link\s+href=\{next\.href\}/, "別記ハブの主の CTA が、次にすることへ行かない")
+    has(F.hub, /<\/ItiranProgress>[\s\S]*?<ItiranPdfButton data=/, "別記ハブのいちばん下に点検者一覧の PDF が無い")
     has(F.soukatsu, /下にも PDF と「次へ」[\s\S]*?<SoukatsuPdfButton[\s\S]*?href=\{nextItiranHref\}/, "総括表の画面の下に PDF と「次へ」が無い")
     // 3. 点検者
     for (const f of FORMS) {
@@ -144,7 +147,9 @@ if (SELF_TEST) {
     const wm = [
         ["読み込み中を外す", mut(F.layout, "<NavigationProgress />", "{null}"), "読み込み中"],
         ["画面が変わっても消さない", mut(F.nav, "setPendingFrom(null)\n    }", "\n    }"), "消えない"],
-        ["別記ハブの下の CTA を外す", mut(F.hub, "いちばん下にも主の CTA", "（なし）"), "別記ハブのいちばん下"],
+        ["別記ハブの下の CTA を外す", mut(F.hubList, "<div className={`${WIDTH} mt-6`}>{cta}</div>", ""), "いちばん下に主の CTA"],
+        ["別記ハブの主の CTA の行き先を外す", mut(F.hubList, "href={next.href}", 'href="/tool"'), "次にすることへ行かない"],
+        ["別記ハブの下の PDF を外す", mut(F.hub, /(<\/ItiranProgress>[\s\S]*?)<ItiranPdfButton/, "$1<ItiranPdfButtonX"), "点検者一覧の PDF"],
         ["消火器の知らせを外す", mut(FORMS[1], "<InspectorSyncNotice\n", "<InspectorSyncNoticeX\n"), "知らせが無い"],
         ["総括表の点検実施責任者を空に戻す", mut(F.soukatsu, 'inspector_responsible: (itiranForName?.inspector1 as { name?: string } | null)?.name ?? ""', 'inspector_responsible: ""'), "点検実施責任者"],
         ["用途の「その他」を外す", mut(F.usage, "<option value={OTHER}>その他（一覧に無い用途を書く）</option>", ""), "その他"],

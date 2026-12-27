@@ -1,7 +1,7 @@
 import { canForgetDraft, draftPayload, draftsToReview, parseDraftKey, sameJson, type StoredDraft } from "@/lib/draft-rules"
 import { forgetSaved } from "@/lib/last-saved"
 import { deleteDrafts, deletePhotos, listDrafts, listPhotoOwners, markDraftSynced } from "@/lib/local-draft"
-import { getItiranInputPageTitle, type ItiranInputStepId } from "@/lib/itiran-input-flow"
+import { getItiranInputPageTitle } from "@/lib/itiran-input-flow"
 import { formTableToStep } from "@/lib/pdf-merge-config"
 import type { createClient } from "@/lib/supabase/client"
 
@@ -59,8 +59,10 @@ export async function forgetAll(): Promise<void> {
     await forgetCopies()
 }
 
+type ServerForm = { itiran_id: string; payload: unknown; updated_at: string }
+
 /** 表ごとにまとめて、サーバーの中身を読む。complete … 全部の表を読めた（1 つでも失敗したら false） */
-async function readServer(client: Client, drafts: readonly StoredDraft[]): Promise<{ found: Map<string, unknown>; complete: boolean }> {
+async function readServer(client: Client, drafts: readonly StoredDraft[]): Promise<{ found: Map<string, ServerForm>; complete: boolean }> {
     const idsByTable = new Map<string, Set<string>>()
     for (const d of drafts) {
         const k = parseDraftKey(d.key)
@@ -68,12 +70,12 @@ async function readServer(client: Client, drafts: readonly StoredDraft[]): Promi
         if (!k || !formTableToStep(k.table)) continue
         idsByTable.set(k.table, (idsByTable.get(k.table) ?? new Set()).add(k.itiranId))
     }
-    const found = new Map<string, unknown>()
+    const found = new Map<string, ServerForm>()
     let complete = true
     await Promise.all([...idsByTable].map(async ([table, ids]) => {
-        const { data, error } = await client.from(table).select("itiran_id, payload").in("itiran_id", [...ids])
+        const { data, error } = await client.from(table).select("itiran_id, payload, updated_at").in("itiran_id", [...ids])
         if (error) complete = false
-        for (const row of (data ?? []) as { itiran_id: string; payload: unknown }[]) found.set(`${table}:${row.itiran_id}`, row.payload)
+        for (const row of (data ?? []) as ServerForm[]) found.set(`${table}:${row.itiran_id}`, row)
     }))
     return { found, complete }
 }
@@ -90,9 +92,12 @@ export async function reconcileDrafts(client: Client, owner: string | null): Pro
     const inServer = (d: StoredDraft) => {
         const k = parseDraftKey(d.key)
         const saved = k && server.get(`${k.table}:${k.itiranId}`)
-        return Boolean(saved) && sameJson(draftPayload(d.record), saved)
+        return saved && sameJson(draftPayload(d.record), saved.payload) ? saved : null
     }
-    for (const d of mine) if (inServer(d)) await markDraftSynced(d.key, d.record.payload)
+    for (const d of mine) {
+        const saved = inServer(d)
+        if (saved) await markDraftSynced(d.key, d.record.payload, saved.updated_at)
+    }
     await deleteDrafts(unknown.filter(inServer).map((d) => d.key))
     return complete
 }
@@ -100,25 +105,6 @@ export async function reconcileDrafts(client: Client, owner: string | null): Pro
 /** 自分の、まだ送れていない点検票の控えが、この端末にあるか */
 export async function hasMyUnsentForms(owner: string | null): Promise<boolean> {
     return draftsToReview(await listDrafts(), owner).mine.length > 0
-}
-
-/**
- * この点検の点検票のうち、自分がこの端末で書いて、まだ送れていないもの。
- * ★あとから別の端末などで新しく保存されたものは入れない（開いてもサーバーの中身が出て、書いたものは戻らない）。
- *   サーバーと比べられないとき（圏外）は入れる
- */
-export async function myUnsentForms(client: Client, owner: string | null, itiranId: string): Promise<ItiranInputStepId[]> {
-    const mine = draftsToReview(await listDrafts(), owner).mine.flatMap((d) => {
-        const k = parseDraftKey(d.key)
-        const step = k?.itiranId === itiranId ? formTableToStep(k.table) : null
-        return k && step ? [{ step, table: k.table, savedAt: Date.parse(d.record.savedAt) }] : []
-    })
-    const kept = await Promise.all(mine.map(async (d) => {
-        const { data } = await client.from(d.table).select("updated_at").eq("itiran_id", itiranId).maybeSingle()
-        const at = (data as { updated_at?: string } | null)?.updated_at
-        return at && Date.parse(at) >= d.savedAt ? null : d.step
-    }))
-    return kept.filter((step) => step !== null)
 }
 
 /** アプリを開いたときの片付け（期限の過ぎたもの・ほかの人の保存済みの控え） */

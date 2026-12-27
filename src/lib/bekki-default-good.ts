@@ -36,6 +36,21 @@ export function isJudgmentsDefaulted(payload: Record<string, unknown> | null | u
 }
 
 /**
+ * 開いたときの中身に、自動で入った「良」だけを足したもの。
+ * ★「良」が入るのと同じ瞬間に書いた分は、after にまざっている。after をそのまま「自動で入ったもの」に数えると、
+ *   書いた分が「何も直していない」になり、端末に残らない（2026-12-27・src/lib/draft-saver.ts）
+ */
+export function withDefaultGood<T>(before: T, after: T): T {
+    const good = (b: unknown, a: unknown): unknown => {
+        if (Array.isArray(b)) return b.map((v, i) => good(v, Array.isArray(a) ? a[i] : undefined))
+        if (typeof b !== "object" || b === null) return b
+        const next = (a ?? {}) as Record<string, unknown>
+        return Object.fromEntries(Object.entries(b).map(([k, v]) => [k, k === "judgment" && v === "" && next[k] === "良" ? "良" : good(v, next[k])]))
+    }
+    return { ...(good(before, after) as T), [JUDGMENTS_DEFAULTED_KEY]: true }
+}
+
+/**
  * 「確かめました」を押した点検の ID（点検者一覧表の ID）を入れるキー（2026-12-26・消火器の点検票から）。
  *
  * ★judgments_defaulted が false でも「確かめた」とは限らない（この決まりより前の保存・前回の報告書の複製）。

@@ -15,11 +15,9 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { AlertTriangle, CheckCheck, ChevronDown, Eye, FileDown, Loader2, Save, WifiOff } from "lucide-react"
-import { toast } from "sonner"
-import { friendlyError } from "@/lib/error-messages"
 import { useFormDraft } from "@/hooks/use-form-draft"
-import { NOT_SAVED_ANYWHERE, RESTORED_FROM_DEVICE, SAVED_ON_DEVICE_SHORT } from "@/lib/draft-messages"
-import { toDateInputValue, formatJstShort, formatJstTime } from "@/lib/date-utils"
+import { useFormSaving } from "@/hooks/use-form-saving"
+import { toDateInputValue, formatJstTime } from "@/lib/date-utils"
 import { BEKKI_KIKI_ONLY_INSPECTION_TYPE, bekkiInspectionTypeDefault } from "@/lib/bekki-inspection-type"
 import {
     resolveDeviceTable,
@@ -53,10 +51,11 @@ import { BekkiBulkGoodButton, fillBlanksWithGood } from "@/components/bekki-bulk
 import { BekkiConfirmBox, CONFIRM_BOX_ID, type BadRow } from "@/components/bekki-confirm-box"
 import { confirmState, isJudgmentsDefaulted, judgmentsConfirmedFor } from "@/lib/bekki-default-good"
 import { isContentShown, isUnitRow, unitFieldName } from "@/lib/bekki-content-rows"
-import { splitRowName } from "@/lib/bekki-row-name"
+import { distinctRowNames, splitRowName } from "@/lib/bekki-row-name"
 import { DefectPhraseButtons, KindFoldButton, OptionalField, useOpenKindRows } from "@/components/field-touch-inputs"
 import { RowFinderSheet, jumpTo, type FinderGroup } from "@/components/row-finder"
-import { SaveNotice, type SaveNoticeInfo } from "@/components/save-notice"
+import { SaveNotice } from "@/components/save-notice"
+import { NewerSaveDialog } from "@/components/newer-save-dialog"
 import { useReturnToRow } from "@/hooks/use-return-to-row"
 import { defectPhraseListId } from "@/lib/defect-phrases"
 import { DefectPhraseDatalists } from "@/components/defect-phrase-datalists"
@@ -251,12 +250,6 @@ const createEmptyDevice = (): BekkiDeviceState => ({
 const coerceString = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback)
 
 
-/** 「保存済み 16:04」。読めなければ null */
-const savedLabel = (value?: string | null) => {
-    const at = value ? formatJstShort(value) : ""
-    return at ? `保存済み ${at}` : null
-}
-
 const rowId = (key: BekkiPageRowsKey, idx: number) => `row-${key}-${idx}`
 
 const UNIT_TEXT = "shrink-0 whitespace-nowrap text-xs text-muted-foreground"
@@ -346,18 +339,10 @@ export default function BekkiResultFormBase({
     /** 見ていない行・空欄の行ができたとき、取り消したとき。「初期値のまま」に戻す（出力前の確認にも出る） */
     const markUnconfirmed = () => { setJudgmentsDefaulted(true); setConfirmedFor(null) }
 
-    const [saving, setSaving] = useState(false)
     const [loadingPreview, setLoadingPreview] = useState(false)
     const [loadingDownload, setLoadingDownload] = useState(false)
-    const [error, setError] = useState<string | null>(null)
-    const [saveMessage, setSaveMessage] = useState<string | null>(savedLabel(savedUpdatedAt))
-    /** 「保存」を押したときの大きな知らせ */
-    const [saveNotice, setSaveNotice] = useState<SaveNoticeInfo | null>(null)
-    const closeSaveNotice = useCallback(() => setSaveNotice(null), [])
     /** 帯の「確かめました」の知らせ・「次へ進む」を出すか（新しく開いて、まだ保存していないうちは出さない） */
     const [remind, setRemind] = useState(savedPayload != null)
-    /** 端末にだけあって、まだ送れていないか（圏外では次の画面が開かず行き止まりになるので、「次へ進む」を出さない） */
-    const [unsent, setUnsent] = useState(false)
     /** 前に書いたものが入っているか（案内の文を替える） */
     const [resumed, setResumed] = useState(savedPayload != null)
     /** 端末の控えを見終わったか（読み直しのあと、最後に触った行へ戻すのはそのあと） */
@@ -415,39 +400,36 @@ export default function BekkiResultFormBase({
         witness,
     ])
 
-    // ★保存の順番（端末 → サーバー）と、控えの決まりは src/hooks/use-form-draft.ts
-    const { save, findNewer } = useFormDraft({ dbTable, itiranId, soukatsuId, propertyId, payload, savedPayload, savedUpdatedAt })
+    /** 控えの中身・ほかの人が保存した中身を、画面に入れる */
+    const fill = (p: Partial<BekkiBasePayload>) => {
+        setJudgmentsDefaulted(isJudgmentsDefaulted(p))
+        setConfirmedFor(judgmentsConfirmedFor(p))
+        setFormName(coerceString(p.form_name, initial.building_name ?? ""))
+        setFireManager(coerceString(p.fire_manager, initial.fire_manager_name ?? ""))
+        setWitness(normalizeBekkiWitnessForState(coerceString(p.witness)))
+        setLocation(coerceString(p.location, initial.building_address ?? ""))
+        setInspectionType(coerceString(p.inspection_type, bekkiInspectionTypeDefault(initial.inspection_type)))
+        setPeriodStart(coerceString(p.period_start, bekkiPeriodDefault(initial).start))
+        setPeriodEnd(coerceString(p.period_end, bekkiPeriodDefault(initial).end))
+        setInspectorName(normalizeBekkiInspectorNameForState(coerceString(p.inspector_name, initial.inspector_name ?? "")))
+        setInspectorCompany(coerceString(p.inspector_company, initial.inspector_company ?? ""))
+        setInspectorAddress(coerceString(p.inspector_address, initial.inspector_address ?? ""))
+        setInspectorTel(coerceString(p.inspector_tel, initial.inspector_tel ?? ""))
+        setNotes(coerceString(p.notes))
+        setDeviceTableRows(resolveDeviceTable(p, deviceTable))
+        setExtraFieldValues(readExtraFields(p))
+        setRowsByKey(readRows(sections, p))
+        setCylinderTable(readCylinderTable(cylinders, p))
+        setResumed(true)
+    }
 
-    /** @returns 残せた場所（server・device・none）。残せなければ false。byUser … 本人がボタンを押した（自動保存と区別する） */
-    const persistDraft = useCallback(async (clearMessage = true, byUser = clearMessage) => {
-        setError(null)
-        if (clearMessage) setSaveMessage(null)
-
-        const result = await save({ byUser })
-        if (result.where === "failed") {
-            const msg = !result.error
-                ? NOT_SAVED_ANYWHERE
-                : result.error.message.includes(dbTable)
-                    ? "保存テーブルが未作成です。SQLをSupabaseで実行してください。"
-                    : friendlyError(result.error)
-            setError(msg)
-            toast.error(msg)
-            return false
-        }
-        setUnsent(result.where === "device")
-        if (result.where === "device") setSaveMessage(SAVED_ON_DEVICE_SHORT)
-        if (result.where === "server") setSaveMessage(`保存済み ${formatJstTime(new Date())}`)
-        return result.where
-    }, [dbTable, save])
-
-    const handleSave = useCallback(async () => {
-        setSaving(true)
-        setSaveNotice(null)
-        const where = await persistDraft()
-        setSaving(false)
-        setRemind(true)
-        if (where === "server" || where === "device") setSaveNotice({ at: Date.now(), where })
-    }, [persistDraft])
+    // ★保存の順番（端末 → サーバー）と、控えの決まりは src/hooks/use-form-draft.ts。結果の出し方は src/hooks/use-form-saving.ts
+    const draft = useFormDraft({ dbTable, itiranId, soukatsuId, propertyId, payload, savedPayload, savedUpdatedAt })
+    const { findNewer } = draft
+    const {
+        persistDraft, handleSave, saving, error, setError, saveMessage, setSaveMessage, saveNotice, closeSaveNotice, unsent, showRestored,
+        choice, chooseReminder, handleKeepMine, handleTakeTheirs, chooseLater,
+    } = useFormSaving({ draft, savedUpdatedAt, fill, onPressed: () => setRemind(true) })
 
     const generatePdfBlob = useCallback(async () => {
         const { blob } = await fetchPdf(apiPath, payload)
@@ -500,7 +482,7 @@ export default function BekkiResultFormBase({
         } finally {
             setLoadingPreview(false)
         }
-    }, [downloadFilenamePrefix, generatePdfBlob])
+    }, [downloadFilenamePrefix, generatePdfBlob, setError])
 
     const handleDownload = useCallback(async () => {
         setLoadingDownload(true)
@@ -529,7 +511,7 @@ export default function BekkiResultFormBase({
         } finally {
             setLoadingDownload(false)
         }
-    }, [downloadFilenamePrefix, formName, generatePdfBlob, persistDraft, soukatsuId])
+    }, [downloadFilenamePrefix, formName, generatePdfBlob, persistDraft, soukatsuId, setError])
 
     // Keep a stable ref to the latest persistDraft
     const persistDraftRef = useRef(persistDraft)
@@ -538,49 +520,25 @@ export default function BekkiResultFormBase({
     // 自動保存: 入力が止まって 5 秒後と、別のアプリに切り替えた瞬間（src/hooks/use-auto-save.ts）
     useAutoSave(payload, () => persistDraftRef.current(false), () => setSaveMessage(`自動保存済み ${formatJstTime(new Date())}`))
 
-    // 復元完了フラグ: 復元前の自動保存（StrictMode の擬似アンマウントや復元前の離脱）で
-    // 新しいローカル下書きをサーバー初期値で上書きしないためのガード。
-    const restoreReadyRef = useRef(false)
 
-    // Auto-save on unmount (navigation away)。復元が完了するまでは保存しない。
+    // Auto-save on unmount (navigation away)。★控えを探している間に離れたときの決まりは src/lib/draft-saver.ts の save
     useEffect(() => {
-        return () => { if (restoreReadyRef.current) persistDraftRef.current(false) }
+        return () => { persistDraftRef.current(false) }
     }, [])
 
     // 控えの復元: 画面が読んだ保存より新しい控えがあれば、初期化後に戻す（src/hooks/use-form-draft.ts の findNewer）。
-    // 完了後に restoreReadyRef を立て、以降の自動保存（unmount 等）を許可する。
     useEffect(() => {
         let cancelled = false
-        findNewer().then((draft) => {
+        findNewer().then((found) => {
             if (cancelled) return
             try {
-                if (!draft) return
-                const p = draft.payload
-                setJudgmentsDefaulted(isJudgmentsDefaulted(p))
-                setConfirmedFor(judgmentsConfirmedFor(p))
-                setFormName(coerceString(p.form_name, initial.building_name ?? ""))
-                setFireManager(coerceString(p.fire_manager, initial.fire_manager_name ?? ""))
-                setWitness(normalizeBekkiWitnessForState(coerceString(p.witness)))
-                setLocation(coerceString(p.location, initial.building_address ?? ""))
-                setInspectionType(coerceString(p.inspection_type, bekkiInspectionTypeDefault(initial.inspection_type)))
-                setPeriodStart(coerceString(p.period_start, bekkiPeriodDefault(initial).start))
-                setPeriodEnd(coerceString(p.period_end, bekkiPeriodDefault(initial).end))
-                setInspectorName(normalizeBekkiInspectorNameForState(coerceString(p.inspector_name, initial.inspector_name ?? "")))
-                setInspectorCompany(coerceString(p.inspector_company, initial.inspector_company ?? ""))
-                setInspectorAddress(coerceString(p.inspector_address, initial.inspector_address ?? ""))
-                setInspectorTel(coerceString(p.inspector_tel, initial.inspector_tel ?? ""))
-                setNotes(coerceString(p.notes))
-                setDeviceTableRows(resolveDeviceTable(p, deviceTable))
-                setExtraFieldValues(readExtraFields(p))
-                setRowsByKey(readRows(sections, p))
-                setCylinderTable(readCylinderTable(cylinders, p))
-                setResumed(true)
-                setUnsent(draft.unsent)
-                setSaveMessage(draft.unsent ? RESTORED_FROM_DEVICE : savedLabel(draft.savedAt))
+                if (!found) return
+                fill(found.payload)
+                showRestored(found)
             } finally {
-                if (!cancelled) { restoreReadyRef.current = true; setRestored(true) }
+                if (!cancelled) setRestored(true)
             }
-        }).catch(() => { if (!cancelled) { restoreReadyRef.current = true; setRestored(true) } })
+        }).catch(() => { if (!cancelled) setRestored(true) })
         return () => { cancelled = true }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
@@ -972,6 +930,12 @@ export default function BekkiResultFormBase({
         const text = row.bad_content.trim()
         return { id, path: path || undefined, label: name, text, missing: text ? [] : ["内容"] }
     })
+    /** 中身のうち「否」の行の名前（どちらを残すか選ぶ窓に出す） */
+    const badRowsOf = (payload: unknown) => {
+        const names = distinctRowNames(shownRows.map(({ label }) => label))
+        const saved = payload as Record<string, { judgment?: string }[] | undefined> | null
+        return names.filter((_, i) => saved?.[shownRows[i].section.key]?.[shownRows[i].idx]?.judgment === "否")
+    }
     // ★数字を書く行の書き忘れ。その設備が無い建物もあるので、止めずに知らせる。2〜3 個の欄は 1 つでも空なら数える（電流だけ忘れた行も見つける）
     const unitBlanks = shownRows.filter(({ section, idx, row }) =>
         isUnitRow(apiPath, section.key, idx) && !mayStayBlank(section.key, idx) && contentFieldsOf(section, idx).some((f) => row[f.field].trim() === ""))
@@ -1279,9 +1243,10 @@ export default function BekkiResultFormBase({
 
             {error && <p className="text-sm text-red-600">{error}</p>}
 
+            <NewerSaveDialog choice={choice} mine={payload} badRowsOf={badRowsOf} onKeepMine={handleKeepMine} onTakeTheirs={handleTakeTheirs} onLater={chooseLater} />
             <SaveNotice info={saveNotice} unconfirmed={confirmation === "todo"} confirmed={confirmation === "done" ? `確かめ済みです（否 ${badRows.length} 行）` : null} next={next} onGo={goToConfirm} onClose={closeSaveNotice} />
             {/* スマホの画面下の帯（保存・プレビュー・行をさがす・保存の状態・確かめ忘れ） */}
-            <FormActionBar onSave={handleSave} onPreview={handlePreview} busy={busy} saving={saving} previewing={loadingPreview} message={saveMessage} finder={finder} reminder={remind && confirmation === "todo" ? { text: "「確かめました」がまだです", onPress: goToConfirm } : null} goal={!remind && confirmation === "todo" ? { text: "最後の確かめへ", onPress: goToConfirm } : null} next={remind && confirmation !== "todo" && !unsent ? { href: next.href, text: "次へ進む" } : null} error={error} />
+            <FormActionBar onSave={handleSave} onPreview={handlePreview} busy={busy} saving={saving} previewing={loadingPreview} message={saveMessage} finder={finder} reminder={chooseReminder ?? (remind && confirmation === "todo" ? { text: "「確かめました」がまだです", onPress: goToConfirm } : null)} goal={!remind && confirmation === "todo" ? { text: "最後の確かめへ", onPress: goToConfirm } : null} next={remind && confirmation !== "todo" && !unsent ? { href: next.href, text: "次へ進む" } : null} error={error} />
         </div>
     )
 }

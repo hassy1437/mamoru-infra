@@ -1,6 +1,6 @@
 // IndexedDB wrapper for offline draft storage and photo storage
 // ★控えの決まり（名前・いつ消すか）は src/lib/draft-rules.ts
-import { syncedRecord, type DraftRecord, type StoredDraft } from "@/lib/draft-rules"
+import { canReplaceDraft, clashedRecord, syncedRecord, type DraftBase, type DraftRecord, type StoredDraft } from "@/lib/draft-rules"
 
 const DB_NAME = "mamoru-infra"
 const DB_VERSION = 1
@@ -39,10 +39,24 @@ async function inStore<T>(store: string, mode: IDBTransactionMode, work: (os: ID
     })
 }
 
-/** 控えを残す（まだサーバーに送れていないものとして） */
-export async function saveDraftLocal(key: string, payload: unknown, owner: string | null): Promise<void> {
-    const record: DraftRecord = { payload, savedAt: new Date().toISOString(), ...(owner ? { owner } : {}) }
-    await inStore(DRAFT_STORE, "readwrite", (os) => { os.put(record, key) })
+/** このタブの名前（読み込み直すと変わる） */
+const TAB = Math.random().toString(36).slice(2)
+
+/**
+ * 控えを残す（まだサーバーに送れていないものとして。synced … サーバーにある中身をそのまま残す）。
+ * @returns 残したか。上書きしてはいけない控えがあれば false（決まりは canReplaceDraft）
+ */
+export async function saveDraftLocal(key: string, payload: unknown, owner: string | null, base: DraftBase, synced = false): Promise<boolean> {
+    const now = new Date().toISOString()
+    const record: DraftRecord = { payload, savedAt: now, base, tab: TAB, ...(owner ? { owner } : {}), ...(synced ? { syncedAt: now } : {}) }
+    return (await inStore<boolean>(DRAFT_STORE, "readwrite", (os, done) => {
+        const req = os.get(key)
+        req.onsuccess = () => {
+            if (!canReplaceDraft(req.result as DraftRecord | undefined, base, TAB)) return
+            os.put(record, key)
+            done(true)
+        }
+    })) ?? false
 }
 
 export async function loadDraftLocal(key: string): Promise<DraftRecord | null> {
@@ -52,17 +66,28 @@ export async function loadDraftLocal(key: string): Promise<DraftRecord | null> {
     })) ?? null
 }
 
-/** サーバーに入った中身と同じなら「保存済み」の印を付ける。★比べると書くを 1 回の取引で行う（決まりは syncedRecord） */
-export async function markDraftSynced(key: string, payload: unknown): Promise<boolean> {
+/** サーバーに updatedAt の版で入った中身と同じなら「保存済み」の印を付ける。★比べると書くを 1 回の取引で行う（決まりは syncedRecord） */
+export async function markDraftSynced(key: string, payload: unknown, updatedAt: string): Promise<boolean> {
     return (await inStore<boolean>(DRAFT_STORE, "readwrite", (os, done) => {
         const req = os.get(key)
         req.onsuccess = () => {
-            const next = syncedRecord(req.result as DraftRecord | undefined, payload, new Date().toISOString())
+            const next = syncedRecord(req.result as DraftRecord | undefined, payload, updatedAt, new Date().toISOString())
             if (!next) return
             os.put(next, key)
             done(true)
         }
     })) ?? false
+}
+
+/** ほかの人の保存とぶつかった印を付ける（決まりは clashedRecord） */
+export async function markDraftClashed(key: string): Promise<void> {
+    await inStore(DRAFT_STORE, "readwrite", (os) => {
+        const req = os.get(key)
+        req.onsuccess = () => {
+            const next = clashedRecord(req.result as DraftRecord | undefined)
+            if (next) os.put(next, key)
+        }
+    })
 }
 
 export async function listDrafts(): Promise<StoredDraft[]> {

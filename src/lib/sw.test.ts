@@ -9,21 +9,30 @@ const SOURCE = readFileSync(path.join(process.cwd(), "public/sw.js"), "utf8")
 const ORIGIN = "https://app.example.test"
 const HOUR = 60 * 60 * 1000
 
-type Kept = { url: string; response: Response }
+type Kept = { url: string; headers: Headers; response: Response }
+type Query = { ignoreVary?: boolean }
+/** ★本物と同じく、返事の Vary に挙げた見出しが違う写しは、別の写しとして並ぶ */
 class FakeCache {
     entries: Kept[] = []
-    private url = (r: Request | string) => new URL(typeof r === "string" ? r : r.url, ORIGIN).href
-    async match(r: Request | string) { return this.entries.find((e) => e.url === this.url(r))?.response.clone() }
+    private isAnswer = (r: Request | string, query: Query = {}) => {
+        const asked = typeof r === "string" ? new Request(new URL(r, ORIGIN)) : r
+        return (e: Kept) => e.url === asked.url && (query.ignoreVary === true
+            || (e.response.headers.get("vary") ?? "").split(",").map((h) => h.trim()).filter(Boolean)
+                .every((h) => e.headers.get(h) === asked.headers.get(h)))
+    }
+    async match(r: Request | string, query?: Query) { return this.entries.find(this.isAnswer(r, query))?.response.clone() }
     async put(r: Request | string, response: Response) {
         await this.delete(r)
-        this.entries.push({ url: this.url(r), response })
+        const asked = typeof r === "string" ? new Request(new URL(r, ORIGIN)) : r
+        this.entries.push({ url: asked.url, headers: new Headers(asked.headers), response })
     }
-    async delete(r: Request | string) {
+    async delete(r: Request | string, query?: Query) {
         const before = this.entries.length
-        this.entries = this.entries.filter((e) => e.url !== this.url(r))
+        const answers = this.isAnswer(r, query)
+        this.entries = this.entries.filter((e) => !answers(e))
         return before !== this.entries.length
     }
-    async keys() { return this.entries.map((e) => new Request(e.url)) }
+    async keys() { return this.entries.map((e) => new Request(e.url, { headers: e.headers })) }
 }
 
 let stores: Map<string, FakeCache>
@@ -33,9 +42,11 @@ let online: boolean
 let user: string | null
 /** 画面ごとの返事を差し替える（無ければ、いまの利用者の画面） */
 let pages: Record<string, () => Promise<Response> | Response>
+/** 部品（sw.js）が自分から取りに行ったもの */
+let fetched: string[]
 
 const page = (url: string, body: string, owner: string | null, final = url) => {
-    const r = new Response(body, { headers: owner ? { [PAGE_OWNER_HEADER]: owner } : {} })
+    const r = new Response(body, { headers: { vary: "rsc, next-router-state-tree, x-how", ...(owner ? { [PAGE_OWNER_HEADER]: owner } : {}) } })
     Object.defineProperties(r, {
         url: { value: new URL(final, ORIGIN).href },
         redirected: { value: final !== url },
@@ -52,6 +63,7 @@ function start() {
     online = true
     user = "user-a"
     pages = {}
+    fetched = []
     class FakeDate extends Date { static now() { return now } }
     const caches = {
         keys: async () => [...stores.keys()],
@@ -61,6 +73,8 @@ function start() {
     const fetch = async (input: Request | string) => {
         if (!online) throw new TypeError("offline")
         const p = new URL(typeof input === "string" ? input : input.url, ORIGIN).pathname
+        if (typeof input === "string") fetched.push(p)
+        if (typeof input !== "string" && input.headers.has("rsc")) return page(p, `${user} の材料 ${p}`, user)
         if (pages[p]) return pages[p]()
         if (p.startsWith("/_next/static/")) return page(p, "部品", null)
         if (p === "/offline") return page(p, "オフラインです", null)
@@ -84,12 +98,14 @@ async function fire(type: string, event: Record<string, unknown> = {}) {
     for (let i = 0; i < jobs.length; i++) await jobs[i]
     return response
 }
-const visit = async (url: string, mode = "navigate") => {
-    const request = new Request(new URL(url, ORIGIN))
+const visit = async (url: string, mode = "navigate", headers: Record<string, string> = {}) => {
+    const request = new Request(new URL(url, ORIGIN), { headers })
     Object.defineProperty(request, "mode", { value: mode })
     const r = await fire("fetch", { request })
     return r ? r.text() : null
 }
+/** 画面の中のリンクで移る（続きを描く材料だけが届く） */
+const move = (path: string, headers: Record<string, string> = {}) => visit(`${path}?_rsc=1`, "cors", { rsc: "1", ...headers })
 const keptPages = () => [...stores].filter(([n]) => n.startsWith("mamoru-pages")).flatMap(([, c]) => c.entries.map((e) => new URL(e.url).pathname))
 
 beforeEach(async () => {
@@ -120,6 +136,56 @@ describe("圏外で開ける", () => {
     })
     it("画面でない口（/api）には手を出さない", async () => {
         expect(await visit("/api/generate-pdf", "cors")).toBeNull()
+    })
+})
+
+describe("点検票は、リンクで開いただけでも、圏外で読み直せる", () => {
+    const LIST = "/inspection/s1/itiran/i1"
+    const FORM = `${LIST}/shokaki`
+
+    it("一覧と点検票。画面が使う部品も残す", async () => {
+        pages[FORM] = () => page(FORM, '丸ごと<script src="/_next/static/chunks/form.js"></script>', "user-a")
+        await move(LIST)
+        await move(FORM)
+        online = false
+        expect(await visit(LIST)).toBe(`user-a の ${LIST}`)
+        expect(await visit(FORM)).toContain("丸ごと")
+        expect(await visit("/_next/static/chunks/form.js", "no-cors")).toBe("部品")
+    })
+    it("★先読みでは取らない（一覧を開いただけで、全部の点検票を取りに行かない）", async () => {
+        await move(FORM, { "next-router-prefetch": "1" })
+        await move(FORM, { "next-router-segment-prefetch": "/_tree" })
+        expect(fetched).not.toContain(FORM)
+    })
+    it("点検者の編集・結果出力・ほかの画面は取らない", async () => {
+        for (const p of [`${LIST}/edit`, `${LIST}/output`, "/inspection/s1", "/properties/p1"]) await move(p)
+        expect(fetched.filter((p) => p !== "/offline" && p !== "/tool")).toEqual([])
+    })
+    it("★写しは 1 つだけ。あとから取ったほうが出る（取り方で見出しが違っても）", async () => {
+        const version = (text: string) => { pages[FORM] = () => page(FORM, text, "user-a") }
+        version("古い")
+        await visit(FORM, "navigate", { "x-how": "reload" })
+        version("新しい")
+        await move(FORM)
+        online = false
+        expect(await visit(FORM, "navigate", { "x-how": "reload" })).toBe("新しい")
+        expect(await visit(FORM)).toBe("新しい")
+    })
+    it("移る材料は、取り方が同じときだけ出す（違う画面からの材料は、続きを描けない）", async () => {
+        await visit(`${FORM}?_rsc=1`, "cors", { rsc: "1", "next-router-state-tree": "a" })
+        online = false
+        expect(await visit(`${FORM}?_rsc=1`, "cors", { rsc: "1", "next-router-state-tree": "a" })).toBe(`user-a の材料 ${FORM}`)
+        expect(await visit(`${FORM}?_rsc=1`, "cors", { rsc: "1", "next-router-state-tree": "b" })).toBe("Offline")
+    })
+    it("★丸ごとを取っている間にログアウトしたら、書き込まれない", async () => {
+        let arrive: (r: Response) => void = () => {}
+        pages[FORM] = () => new Promise<Response>((resolve) => { arrive = resolve })
+        const moving = move(FORM)
+        await new Promise((r) => setTimeout(r, 5))
+        await fire("message", { data: { type: "forget-pages" }, ports: [] })
+        arrive(page(FORM, "user-a の画面", "user-a"))
+        await moving
+        expect(keptPages()).not.toContain(FORM)
     })
 })
 

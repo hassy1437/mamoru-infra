@@ -5,6 +5,8 @@
  *   ・部品（/_next/static の下。プログラムと書式だけ）と「オフラインです」の画面 … STATIC_CACHE
  *   ・ログイン後の画面の写し … PAGES_PREFIX + 利用者の印。★入れ物を利用者ごとに分ける
  *     残すのは KEEP に挙げた画面だけ（招待・ログイン・公開ページは残さない）
+ *     ★画面の中のリンクで移ったときに届くのは、続きを描く材料だけ。それだけでは、圏外での読み直しに答えられない。
+ *       点検票とその一覧（WHOLE）は、移ったあとに丸ごとの画面も取っておく
  *
  * ■ 画面の写しを消すとき
  *   ・ログアウト（画面から forget-pages の知らせが来る。src/lib/device-copies.ts）
@@ -23,6 +25,8 @@ const SWEEP_EVERY_MS = 10 * 60 * 1000
 const HOME = '/tool'
 const OFFLINE = '/offline'
 const KEEP = ['/tool', '/properties', '/inspection', '/inspectors', '/instruments', '/reports', '/company']
+/** 点検票の一覧と、1 枚ずつの点検票。★現場で開いたまま、iPhone が勝手に読み直すことがある */
+const WHOLE = /^\/inspection\/[^/]+\/itiran\/[^/]+(\/(?!(?:edit|output)$)[^/]+)?$/
 const SIGNED_OUT_PAGES = ['/login', '/signup']
 
 const isKeptPage = (path) => KEEP.some((p) => path === p || path.startsWith(p + '/'))
@@ -93,7 +97,10 @@ async function keepPage(request, response, startedIn) {
       generation += 1
       await caches.delete(name)
     }
-    await (await caches.open(mine)).put(request, copy)
+    const cache = await caches.open(mine)
+    // ★同じ画面の写しを 1 つにする（移った・読み直した・先に取った、で見出しが違い、別の写しとして並ぶ。古いほうが出てしまう）
+    await cache.delete(request, { ignoreVary: true })
+    await cache.put(request, copy)
     return owner
   })
 }
@@ -113,25 +120,34 @@ async function keepAssetsOf(html) {
   }))
 }
 
-let homeBusy = false
-/** ホームは、圏外でもアイコンから開けるように先に取っておく（画面の中で移っただけでは、丸ごとの写しができない） */
-async function keepHome(owner) {
-  if (homeBusy) return
-  homeBusy = true
+const copying = new Set()
+/** 画面を丸ごと取って残す */
+async function keepWhole(path) {
+  if (copying.has(path)) return
+  copying.add(path)
   try {
-    const kept = await (await caches.open(PAGES_PREFIX + owner)).match(HOME, { ignoreVary: true })
-    if (kept && Date.now() - Number(kept.headers.get(KEPT_AT_HEADER) || 0) < MAX_AGE_MS / 2) return
     const startedIn = generation
-    const response = await fetch(HOME, { credentials: 'same-origin' })
+    const response = await fetch(path, { credentials: 'same-origin' })
     if (!response.ok || response.redirected) return
     const html = await response.clone().text()
-    if (await keepPage(HOME, response, startedIn)) await keepAssetsOf(html)
+    if (await keepPage(path, response, startedIn)) await keepAssetsOf(html)
   } catch {
     // 取れなければ、次の機会に
   } finally {
-    homeBusy = false
+    copying.delete(path)
   }
 }
+
+/** ホームは、圏外でもアイコンから開けるように先に取っておく */
+async function keepHome(owner) {
+  const kept = await (await caches.open(PAGES_PREFIX + owner)).match(HOME, { ignoreVary: true })
+  if (kept && Date.now() - Number(kept.headers.get(KEPT_AT_HEADER) || 0) < MAX_AGE_MS / 2) return
+  await keepWhole(HOME)
+}
+
+/** リンクで移ったときの材料か（先読みは数えない。一覧を開いただけで、全部の点検票を取りに行かないように） */
+const isMove = (headers) =>
+  headers.has('rsc') && !headers.has('next-router-prefetch') && !headers.has('next-router-segment-prefetch')
 
 /** 画面の応答が来たあとの仕事（表示は待たせない） */
 async function afterPage(request, response, startedIn) {
@@ -140,10 +156,13 @@ async function afterPage(request, response, startedIn) {
     await forgetPages()
     return
   }
-  if (response.redirected || !isKeptPage(new URL(request.url).pathname)) return
+  const path = new URL(request.url).pathname
+  if (response.redirected || !isKeptPage(path)) return
   const owner = await keepPage(request, response, startedIn)
   await sweep(request.mode === 'navigate')
-  if (owner) await keepHome(owner)
+  if (!owner) return
+  if (WHOLE.test(path) && isMove(request.headers)) await keepWhole(path)
+  await keepHome(owner)
 }
 
 async function offlinePage() {
@@ -153,9 +172,8 @@ async function offlinePage() {
 async function fromDevice(request, path) {
   if (isKeptPage(path)) {
     await sweep(true)
-    const options = path === HOME && request.mode === 'navigate' ? { ignoreVary: true } : undefined
     for (const name of await pageCacheNames()) {
-      const kept = await (await caches.open(name)).match(request, options)
+      const kept = await (await caches.open(name)).match(request, { ignoreVary: request.mode === 'navigate' })
       if (kept) return kept
     }
   }

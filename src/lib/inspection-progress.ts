@@ -5,7 +5,7 @@ import type { ItiranInputStepId } from "./itiran-input-flow"
 import type { AppSupabaseClient } from "./supabase/server"
 
 export type EquipmentProgress = {
-    stepId: string
+    stepId: ItiranInputStepId
     title: string
     ready: boolean
     /** 複製後まだ開いて保存(=確認)していない様式。deliver_report ゲートと同じ判定を1箇所(RPC)から取る。 */
@@ -15,6 +15,8 @@ export type EquipmentProgress = {
      * ★様式は開くだけで初期値つきで自動保存されるので、行があるだけでは「入れ終えた」と言えない（2026-10-21）
      */
     defaulted: boolean
+    /** サーバーの保存の時刻（このブラウザで保存した分のほうが新しいかを見る・src/lib/form-status.ts） */
+    updatedAt: string | null
     href: string
 }
 
@@ -25,7 +27,7 @@ export async function getEquipmentProgress(
     equipmentTypes: unknown,
     // 複製由来なら soukatsu.cloned_at を渡す。null（通常作成）なら未確認判定はしない。
     clonedAt: string | null = null
-): Promise<{ steps: EquipmentProgress[]; completedCount: number; totalCount: number }> {
+): Promise<EquipmentProgress[]> {
     const steps = selectedSteps(equipmentTypes)
 
     // ★未確認の定義は unconfirmed_cloned_forms RPC 1箇所に集約（ハブ・output・deliver_report ゲートで一致）。
@@ -43,16 +45,16 @@ export async function getEquipmentProgress(
             const config = PDF_MERGE_CONFIG[step.id as ItiranInputStepId]
             const { data } = await supabase
                 .from(config.dbTable)
-                .select("id, defaulted:payload->judgments_defaulted")
+                .select("id, updated_at, defaulted:payload->judgments_defaulted")
                 .eq("itiran_id", itiranId)
                 .maybeSingle()
-            const row = data as { id: string; defaulted?: unknown } | null
+            const row = data as { id: string; updated_at: string; defaulted?: unknown } | null
             // ★isJudgmentsDefaulted と同じく true（真偽値）だけを「初期値のまま」と読む
-            return { ready: !!row, defaulted: row?.defaulted === true }
+            return { ready: !!row, defaulted: row?.defaulted === true, updatedAt: row?.updated_at ?? null }
         })
     )
 
-    const progressSteps: EquipmentProgress[] = steps.map((step, i) => {
+    return steps.map((step, i) => {
         const config = PDF_MERGE_CONFIG[step.id as ItiranInputStepId]
         return {
             stepId: step.id,
@@ -60,11 +62,8 @@ export async function getEquipmentProgress(
             ready: results[i].status === "fulfilled" ? results[i].value.ready : false,
             unconfirmed: unconfirmedTables.has(config.dbTable),
             defaulted: results[i].status === "fulfilled" ? results[i].value.defaulted : false,
+            updatedAt: results[i].status === "fulfilled" ? results[i].value.updatedAt : null,
             href: `/inspection/${soukatsuId}/itiran/${itiranId}/${step.routeSegment}`,
         }
     })
-
-    // ★「完了」は入れ終えたもの（行があり・初期値のままでなく・複製の未確認でない）
-    const completedCount = progressSteps.filter((s) => s.ready && !s.defaulted && !s.unconfirmed).length
-    return { steps: progressSteps, completedCount, totalCount: progressSteps.length }
 }

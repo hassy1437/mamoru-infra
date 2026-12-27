@@ -14,3 +14,15 @@ export function splitRowName(label: string): { path: string; name: string } {
     }
     return { path: "", name: label }
 }
+
+/**
+ * 1 枚の中で見分けられる、短い名前（labels と同じ並び）。★「外形」のように同じ名前の行があるときだけ、どこのかを足す。
+ *   「外形」「本体容器の外形」。それでも同じなら、元の行の名前のまま
+ */
+export function distinctRowNames(labels: readonly string[]): string[] {
+    const rows = labels.map((label) => ({ label, ...splitRowName(label) }))
+    const short = rows.map(({ name }) => name)
+    const placed = rows.map(({ path, name }) => (path ? `${path.split(" / ").at(-1)}の${name}` : name))
+    const once = (names: readonly string[], i: number) => names.indexOf(names[i]) === names.lastIndexOf(names[i])
+    return rows.map(({ label }, i) => (once(short, i) ? short[i] : once(placed, i) ? placed[i] : label))
+}

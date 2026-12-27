@@ -21,7 +21,7 @@ import { createClient } from "@/lib/supabase/client"
 
 /**
  * ログアウト（「ログアウト」のボタンと、招待の画面の「ログアウトして、…」で同じ）。
- *   ・端末にしか無いもの（まだ送っていない入力・点検写真）が残っていれば、消すものを選んでもらう。無ければ何も聞かない
+ *   ・端末にしか無いもの（まだ送れていない入力・点検写真）が残っていれば、消すものを選んでもらう。無ければ何も聞かない
  *   ・圏外でも、この端末のログインは必ず切れる（src/lib/end-session.ts）。画面の写しと保存済みの控えも消す
  */
 const CHECK_SERVER_MS = 5000
@@ -137,7 +137,7 @@ function LeftoversDialog({
 
                 <LeftoverChoices
                     group={mine}
-                    draftTitle={compared ? "まだ送っていない入力" : "サーバーと比べられない入力"}
+                    draftTitle={compared ? "まだ送れていない入力" : "サーバーと比べられない入力"}
                     draftChecked={chosen.has("mineDrafts")}
                     photoChecked={chosen.has("minePhotos")}
                     disabled={busy}

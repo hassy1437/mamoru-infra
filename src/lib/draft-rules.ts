@@ -11,6 +11,9 @@
  * ■ 名前
  *   「表の名前:点検者一覧の ID@利用者の ID」。同じ報告書を別の人が開いても、前の人の控えを上書きしない。
  *   2026-12 より前の控えには @ から後ろが無い（だれのものか分からない）
+ *
+ * ■ ほかの人の分を消さないために、一緒に残すもの（base・2026-12-27）
+ *   この中身を書き始めたときの、サーバーの保存。★サーバーがその版のときだけ書き換える（src/lib/draft-saver.ts）
  */
 export const COPY_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
@@ -22,6 +25,18 @@ export type DraftBody = {
     payload: unknown
 }
 
+export type DraftBase = {
+    /** 知っている版（サーバーの保存の時刻）。まだ行が無ければ null */
+    at: string | null
+    /**
+     * 知っている中身の印（contentMark）。もとになった中身と、自分が送った中身。
+     * ★ほかの人の保存を読んで知っただけのものは入れない（入れると、知らせずに上書きしてしまう）
+     */
+    marks: readonly string[]
+    /** ほかの人の保存とぶつかって、どちらを残すか選んでもらう前（一覧の言葉を替える。選ぶ・送れると消える） */
+    clash?: true
+}
+
 export type DraftRecord = {
     payload: unknown
     savedAt: string
@@ -29,6 +44,10 @@ export type DraftRecord = {
     owner?: string
     /** サーバーに同じ中身が入ったと分かった時刻。無ければ、まだ送れていないかもしれない */
     syncedAt?: string
+    /** 書いたタブ */
+    tab?: string
+    /** この中身のもとになったサーバーの保存。syncedAt があれば、この中身そのもの。無ければ、2026-12-27 より前の控え */
+    base?: DraftBase
 }
 
 export type StoredDraft = { key: string; record: DraftRecord }
@@ -55,6 +74,33 @@ export function sameJson(a: unknown, b: unknown): boolean {
     return canonical(a) === canonical(b)
 }
 
+export const toTime = (iso: string | null | undefined): number => (iso && Date.parse(iso)) || 0
+
+/** 中身の印。同じ中身かどうかだけが分かればよいので、短い数にする（並びと undefined の違いは無視） */
+export function contentMark(payload: unknown): string {
+    const text = canonical(payload)
+    let a = 0xdeadbeef
+    let b = 0x41c6ce57
+    for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i)
+        a = Math.imul(a ^ c, 2654435761)
+        b = Math.imul(b ^ c, 1597334677)
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+    return [text.length, a >>> 0, b >>> 0].map((n) => n.toString(36)).join("-")
+}
+
+/** 覚えておく印の数。弱い電波で送り直すたびに増える（ふだんは 1〜3） */
+const MAX_MARKS = 300
+
+export const baseFrom = (at: string | null, payloads: readonly unknown[]): DraftBase => ({ at, marks: [...new Set(payloads.map(contentMark))] })
+
+export const withMark = (base: DraftBase, payload: unknown): DraftBase => {
+    const mark = contentMark(payload)
+    return base.marks.includes(mark) ? base : { ...base, marks: [...base.marks, mark].slice(-MAX_MARKS) }
+}
+
 /** 控えの中の、点検票の入力そのもの */
 export function draftPayload(record: DraftRecord): Record<string, unknown> | null {
     const p = (record.payload as { payload?: unknown } | null)?.payload
@@ -62,23 +108,44 @@ export function draftPayload(record: DraftRecord): Record<string, unknown> | nul
 }
 
 /**
- * サーバーに payload が入ったときの、控えの書き直し（「保存済み」の印を付ける）。付けてはいけないときは null。
+ * サーバーに payload が updatedAt の版で入ったときの、控えの書き直し（「保存済み」の印を付ける）。付けてはいけないときは null。
  * ★送っているあいだに入力が増えていたら（いまの控えと中身が違えば）付けない。控えがもう無ければ、作り直さない
  */
-export function syncedRecord(record: DraftRecord | undefined, payload: unknown, at: string): DraftRecord | null {
-    return record && sameJson(record.payload, payload) ? { ...record, syncedAt: at } : null
+export function syncedRecord(record: DraftRecord | undefined, payload: unknown, updatedAt: string, at: string): DraftRecord | null {
+    if (!record || !sameJson(record.payload, payload)) return null
+    return { ...record, syncedAt: at, base: baseFrom(updatedAt, [draftPayload(record)]) }
 }
 
+/** 送ろうとして、ほかの人の保存とぶつかったときの、控えの書き直し。送れた控え・版の分からない控えには付けない */
+export const clashedRecord = (record: DraftRecord | undefined): DraftRecord | null =>
+    record?.base && !record.syncedAt ? { ...record, base: { ...record.base, clash: true } } : null
+
 /**
- * 画面を開いたときに戻す控えを選ぶ。★画面が読んだ保存（serverAt）より新しいものだけ。いちばん新しいもの。
+ * いまの控えに上書きしてよいか。控えは 1 つの点検票に 1 つだけ。
+ * ★別のタブで書いて、まだ送れていない分は消さない。このタブの分・送れた分・知っている中身（base.marks。画面に戻した分など）・
+ *   書いたタブの分からない控え（2026-12-27 より前）には、上書きしてよい
+ */
+export const canReplaceDraft = (now: DraftRecord | undefined, base: DraftBase, tab: string): boolean =>
+    !now || !!now.syncedAt || !now.tab || now.tab === tab || base.marks.includes(contentMark(draftPayload(now)))
+
+/** 控えの版。版の記録（base）が無い控えは、控えを書いた時刻で代える */
+export const versionOf = (record: DraftRecord): number => toTime(record.base?.at ?? record.savedAt)
+
+/** まだ送れていない控えで、もとの版が分かるもの（送るときに、ほかの人の分とぶつかったか分かる） */
+export const isUnsentWithBase = (record: DraftRecord): boolean => !record.syncedAt && record.base !== undefined
+
+/**
+ * 画面を開いたときに戻す控えを選ぶ。
+ *   ①まだ送れていない控え（★ほかの人があとから保存していても戻す。隠すと、次に 1 文字直したときに消える）
+ *   ②画面が読んだ保存（serverAt）より新しいもの。いちばん新しいもの
  * ★時刻は値にして比べる（サーバーは「+00:00」、端末は「Z」で書くので、文字のままだと同じ時刻が違って見える）
  */
 export function pickDraftToRestore<T extends { record: DraftRecord }>(drafts: readonly T[], serverAt: string | null): T | null {
-    const at = (iso: string) => Date.parse(iso) || 0
-    const floor = serverAt ? at(serverAt) : -1
-    return drafts
-        .filter((d) => draftPayload(d.record) && at(d.record.savedAt) > floor)
-        .sort((a, b) => at(b.record.savedAt) - at(a.record.savedAt))[0] ?? null
+    const floor = serverAt ? toTime(serverAt) : -1
+    const usable = drafts.filter((d) => draftPayload(d.record))
+    return usable.find((d) => isUnsentWithBase(d.record))
+        ?? usable.filter((d) => versionOf(d.record) > floor).sort((a, b) => versionOf(b.record) - versionOf(a.record))[0]
+        ?? null
 }
 
 /**
@@ -87,7 +154,7 @@ export function pickDraftToRestore<T extends { record: DraftRecord }>(drafts: re
  */
 export function isOutdatedDraft(record: DraftRecord, serverPayload: unknown, serverAt: string | null): boolean {
     if (!record.syncedAt || !serverAt || serverPayload == null) return false
-    return Date.parse(serverAt) > Date.parse(record.savedAt) && !sameJson(draftPayload(record), serverPayload)
+    return toTime(serverAt) > versionOf(record) && !sameJson(draftPayload(record), serverPayload)
 }
 
 /**

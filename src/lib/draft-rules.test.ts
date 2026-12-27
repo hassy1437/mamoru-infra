@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest"
 import {
     COPY_MAX_AGE_MS,
+    baseFrom,
     canForgetDraft,
+    canReplaceDraft,
+    contentMark,
     draftKey,
     draftsToReview,
     isOutdatedDraft,
     parseDraftKey,
     pickDraftToRestore,
     sameJson,
+    syncedRecord,
+    withMark,
     type DraftRecord,
 } from "@/lib/draft-rules"
 
@@ -50,8 +55,68 @@ describe("画面を開いたときに戻す控え", () => {
         const added = { record: rec({ savedAt: T(12), payload: { payload: { notes: "書き足し" } } }) }
         expect(pickDraftToRestore([saved, added], T(5))).toBe(added)
     })
+    it("★まだ送れていない控えは、ほかの人があとから保存していても戻す（隠すと、次に 1 文字直したときに消える）", () => {
+        const unsent = { record: rec({ base: baseFrom(T(1), []) }) }
+        const newer = { record: rec({ savedAt: T(30), syncedAt: T(30), base: baseFrom(T(30), []) }) }
+        expect(pickDraftToRestore([unsent], T(59))).toBe(unsent)
+        expect(pickDraftToRestore([newer, unsent], T(20))).toBe(unsent)
+    })
+    it("★保存済みの控えは、書いた時刻でなく保存の版で比べる（端末の時計が進んでいても、古い控えを出さない）", () => {
+        const fast = { record: rec({ savedAt: T(50), syncedAt: T(50), base: baseFrom(T(10), []) }) }
+        expect(pickDraftToRestore([fast], T(11))).toBeNull()
+        expect(pickDraftToRestore([fast], T(9))).toBe(fast)
+    })
     it("中身の無い控えは戻さない", () => {
         expect(pickDraftToRestore([{ record: rec({ payload: null }) }], null)).toBeNull()
+    })
+})
+
+describe("中身の印", () => {
+    it("同じ中身なら同じ（並びと、値の無い項目の違いは無視）。1 字でも違えば違う", () => {
+        expect(contentMark({ a: 1, b: { c: "あ", d: undefined } })).toBe(contentMark({ b: { c: "あ" }, a: 1 }))
+        const marks = Array.from({ length: 20_000 }, (_, i) => contentMark({ notes: `${i}`, rows: [i % 7, "良"] }))
+        expect(new Set(marks).size).toBe(marks.length)
+        expect(contentMark({ notes: "良" })).not.toBe(contentMark({ notes: "否" }))
+    })
+    it("★中身そのものは残さない（長さは中身によらず短い）", () => {
+        expect(contentMark({ notes: "見本ビル".repeat(1000) }).length).toBeLessThan(24)
+    })
+    it("同じ印は重ねない。増えすぎたら古いものから捨てる", () => {
+        const base = baseFrom(null, ["a", "a", "b"])
+        expect(base.marks).toHaveLength(2)
+        expect(withMark(base, "b")).toBe(base)
+        let many = base
+        for (let i = 0; i < 400; i++) many = withMark(many, i)
+        expect(many.marks).toHaveLength(300)
+        expect(many.marks.at(-1)).toBe(contentMark(399))
+    })
+})
+
+describe("サーバーに入ったときの印", () => {
+    const body = { payload: { notes: "端末" } }
+    it("同じ中身なら、保存済みと、入った版・中身を残す", () => {
+        expect(syncedRecord(rec({ base: baseFrom(T(1), ["前"]) }), body, T(12), T(13))).toEqual({ ...rec(), syncedAt: T(13), base: baseFrom(T(12), [{ notes: "端末" }]) })
+    })
+    it("★送っているあいだに書き足していたら・控えが無ければ、付けない", () => {
+        expect(syncedRecord(rec({ payload: { payload: { notes: "端末+" } } }), body, T(12), T(13))).toBeNull()
+        expect(syncedRecord(undefined, body, T(12), T(13))).toBeNull()
+    })
+})
+
+describe("控えに上書きしてよいか", () => {
+    const base = baseFrom(null, [{ memo: "知っている" }])
+    const by = (memo: string, more: Partial<DraftRecord> = {}): DraftRecord => ({ payload: { payload: { memo } }, savedAt: "2026-01-01T00:00:00.000Z", tab: "tab1", ...more })
+    it("★別のタブで書いて、まだ送れていない分は消さない", () => {
+        expect(canReplaceDraft(by("甲"), base, "tab2")).toBe(false)
+    })
+    it.each([
+        ["控えが無い", undefined],
+        ["このタブで書いた", by("甲", { tab: "tab2" })],
+        ["もう送れた", by("甲", { syncedAt: "2026-01-01T00:00:01.000Z" })],
+        ["画面に戻した分（知っている中身）", by("知っている")],
+        ["書いたタブの分からない、前の版の控え", by("甲", { tab: undefined })],
+    ])("%s なら、上書きしてよい", (_, now) => {
+        expect(canReplaceDraft(now, base, "tab2")).toBe(true)
     })
 })
 

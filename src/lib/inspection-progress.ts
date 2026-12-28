@@ -17,6 +17,11 @@ export type EquipmentProgress = {
     defaulted: boolean
     /** サーバーの保存の時刻（このブラウザで保存した分のほうが新しいかを見る・src/lib/form-status.ts） */
     updatedAt: string | null
+    /**
+     * 点検票の画面の中身の版。端末に入れておいた写しが新しいかを見る（public/sw.js・src/lib/offline-ready.ts）。
+     * 点検票の行の保存の時刻（まだ無ければ -）と、画面が一緒に読むもの（readTogether）の時刻をつないだもの
+     */
+    version: string
     href: string
 }
 
@@ -26,7 +31,9 @@ export async function getEquipmentProgress(
     soukatsuId: string,
     equipmentTypes: unknown,
     // 複製由来なら soukatsu.cloned_at を渡す。null（通常作成）なら未確認判定はしない。
-    clonedAt: string | null = null
+    clonedAt: string | null = null,
+    /** 点検票の画面が一緒に読むもの（点検者一覧・総括表・物件）の updated_at と、アプリの版。★どれかが変われば、写しも古い */
+    readTogether: readonly (string | null | undefined)[] = [],
 ): Promise<EquipmentProgress[]> {
     const steps = selectedSteps(equipmentTypes)
 
@@ -56,13 +63,16 @@ export async function getEquipmentProgress(
 
     return steps.map((step, i) => {
         const config = PDF_MERGE_CONFIG[step.id as ItiranInputStepId]
+        const result = results[i]
+        const updatedAt = result.status === "fulfilled" ? result.value.updatedAt : null
         return {
             stepId: step.id,
             title: step.title,
             ready: results[i].status === "fulfilled" ? results[i].value.ready : false,
             unconfirmed: unconfirmedTables.has(config.dbTable),
             defaulted: results[i].status === "fulfilled" ? results[i].value.defaulted : false,
-            updatedAt: results[i].status === "fulfilled" ? results[i].value.updatedAt : null,
+            updatedAt,
+            version: [updatedAt, ...readTogether].map((v) => v || "-").join("|"),
             href: `/inspection/${soukatsuId}/itiran/${itiranId}/${step.routeSegment}`,
         }
     })

@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { ArrowRight, CheckCircle2, Circle, CircleDot, FileDown } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
+import OfflineReadyLine, { useOfflineReady } from "@/components/offline-ready-line"
 import UnsentForms from "@/components/unsent-forms"
 import { reconcileDrafts } from "@/lib/device-copies"
 import { formsHere, isDone, nextStep, overlayStatus, unsentForms, type FormHere } from "@/lib/form-status"
@@ -11,6 +12,7 @@ import type { EquipmentProgress } from "@/lib/inspection-progress"
 import { buildItiranInputHref, type ItiranInputStepId } from "@/lib/itiran-input-flow"
 import { allLastSaved, onFormsChanged } from "@/lib/last-saved"
 import { listDrafts } from "@/lib/local-draft"
+import { canWriteOffline, cannotOpenOffline } from "@/lib/offline-ready"
 import { isSending } from "@/lib/send-lane"
 import { createClient } from "@/lib/supabase/client"
 
@@ -62,6 +64,7 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
     children: ReactNode
 }) {
     const here = useFormsHere(itiranId)
+    const offlineReady = useOfflineReady(steps)
     const { shown, unsent, next, clashed } = useMemo(() => {
         const shown = steps.map((step) => overlayStatus(step, here.get(step.stepId), clonedAt))
         const unsent = unsentForms(here, steps)
@@ -104,10 +107,12 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
                 </div>
             )}
 
-            <div className={`${WIDTH} mb-6`}>
+            <div className={`${WIDTH} ${total > 0 ? "mb-4" : "mb-6"}`}>
                 {cta}
+                {/* ★押す大きいボタンのすぐ下に置く（地下へ降りる前に、目に入るように） */}
+                {total > 0 && <OfflineReadyLine className="mt-3" readiness={offlineReady} />}
                 {!next.complete && (
-                    <div className="mt-2 text-center">
+                    <div className={`${total > 0 ? "mt-1" : "mt-2"} text-center`}>
                         <Link href={`/inspection/${soukatsuId}/itiran/${itiranId}/output`} className="inline-flex min-h-11 items-center text-sm text-slate-500 hover:text-slate-700 hover:underline">
                             先に結果出力を確認する →
                         </Link>
@@ -162,10 +167,14 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
                                     </span>
                                     {step.unsent ? (
                                         <span className={CHIP}>{step.clash ? "残すほうを選ぶ" : "まだ送れていません"}</span>
+                                    ) : cannotOpenOffline(offlineReady, step.href) ? (
+                                        <span className={CHIP}>圏外では開けません</span>
                                     ) : step.unconfirmed ? (
                                         <span className={CHIP}>要確認</span>
                                     ) : step.defaulted ? (
                                         <span className={CHIP}>初期値のまま</span>
+                                    ) : canWriteOffline(offlineReady, step.href) ? (
+                                        <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">圏外でも書けます</span>
                                     ) : !step.ready ? (
                                         <span className="shrink-0 text-xs text-slate-400">未入力</span>
                                     ) : null}

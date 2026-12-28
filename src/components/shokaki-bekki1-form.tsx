@@ -4,8 +4,10 @@ import { isBekkiHeadingLabel } from "@/lib/bekki-heading-row"
 import { BekkiHeadingCard, BekkiHeadingTableRow } from "@/components/bekki-heading-row"
 import { bekkiPeriodDefault } from "@/lib/bekki-period"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { useFormDraft } from "@/hooks/use-form-draft"
 import { useFormSaving } from "@/hooks/use-form-saving"
+import { useNextForm } from "@/hooks/use-next-form"
 import { WRAP_CLS, bindLabelBreaks } from "@/components/row-label"
 import { Button } from "@/components/ui/button"
 import { DOWNLOAD_BUTTON, PREVIEW_BUTTON, SAVE_BUTTON } from "@/lib/action-button"
@@ -369,9 +371,10 @@ export default function ShokakiBekki1Form({
     const draft = useFormDraft({ dbTable: "inspection_shokaki_bekki1", itiranId, soukatsuId, propertyId, payload, savedPayload, savedUpdatedAt })
     const { findNewer } = draft
     const {
-        persistDraft, handleSave, saving, error, setError, saveMessage, setSaveMessage, saveNotice, closeSaveNotice, unsent, showRestored,
+        persistDraft, handleSave, saveConfirmed, saving, confirming, error, setError, saveMessage, setSaveMessage, saveNotice, closeSaveNotice, notSent, showRestored,
         choice, chooseReminder, handleKeepMine, handleTakeTheirs, chooseLater,
     } = useFormSaving({ draft, savedUpdatedAt, fill, onPressed: () => setRemind(true) })
+    const nextForm = useNextForm(next, `/inspection/${soukatsuId}/itiran/${itiranId}`, notSent, saveNotice?.at)
 
     const generatePdfBlob = useCallback(async () => {
         const { blob } = await fetchPdf("/api/generate-shokaki-bekki1-pdf", payload)
@@ -472,8 +475,11 @@ export default function ShokakiBekki1Form({
             if (cancelled) return
             try {
                 if (!found) return
-                fill(found.payload)
-                showRestored(found)
+                // ★ここで描き終える。あとに回すと、その前に鳴った時計や「戻る」が、戻す前の中身で控えを上書きする
+                flushSync(() => {
+                    fill(found.payload)
+                    showRestored(found)
+                })
             } finally {
                 if (!cancelled) setRestored(true)
             }
@@ -961,7 +967,7 @@ export default function ShokakiBekki1Form({
             <BekkiConfirmBox
                 state={confirmation}
                 counts={countJudgments(judgmentSections)}
-                onConfirm={markConfirmed}
+                onConfirm={() => { markConfirmed(); saveConfirmed() }}
                 onUndo={markUnconfirmed}
                 onFillBlanks={() => fillBlanksWithGood({ form: "別記様式第1", sections: judgmentSections, onApply: applyGoodToBlanks })}
                 badRows={badRows}
@@ -1088,9 +1094,9 @@ export default function ShokakiBekki1Form({
             {error && <p className="text-sm text-red-600">{error}</p>}
 
             <NewerSaveDialog choice={choice} mine={payload} badRowsOf={badRowsOf} onKeepMine={handleKeepMine} onTakeTheirs={handleTakeTheirs} onLater={chooseLater} />
-            <SaveNotice info={saveNotice} unconfirmed={confirmation === "todo"} confirmed={confirmation === "done" ? `確かめ済みです（否 ${badRows.length} 行）` : null} next={next} onGo={goToConfirm} onClose={closeSaveNotice} />
+            <SaveNotice info={saveNotice} unconfirmed={confirmation === "todo"} confirmed={confirmation === "done" ? `確かめ済みです（否 ${badRows.length} 行）` : null} next={nextForm} onGo={goToConfirm} onClose={closeSaveNotice} />
             {/* スマホの画面下の帯（保存・プレビュー・行をさがす・保存の状態・確かめ忘れ） */}
-            <FormActionBar onSave={handleSave} onPreview={handlePreview} busy={busy} saving={saving} previewing={loadingPreview} message={saveMessage} finder={finder} reminder={chooseReminder ?? (remind && confirmation === "todo" ? { text: "「確かめました」がまだです", onPress: goToConfirm } : null)} goal={!remind && confirmation === "todo" ? { text: "最後の確かめへ", onPress: goToConfirm } : null} next={remind && confirmation !== "todo" && !unsent ? { href: next.href, text: "次へ進む" } : null} error={error} />
+            <FormActionBar onSave={handleSave} onPreview={handlePreview} busy={busy} saving={saving} previewing={loadingPreview} message={saveMessage} finder={finder} reminder={chooseReminder ?? (remind && confirmation === "todo" ? { text: "「確かめました」がまだです", onPress: goToConfirm } : null)} goal={!remind && confirmation === "todo" ? { text: "最後の確かめへ", onPress: goToConfirm } : null} next={remind && confirmation !== "todo" && !confirming ? nextForm.go : null} error={error} />
         </div>
     )
 }

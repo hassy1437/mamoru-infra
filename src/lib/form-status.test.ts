@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { baseFrom, draftKey, type DraftRecord, type StoredDraft } from "@/lib/draft-rules"
-import { formsHere, isDone, nextStep, overlayStatus, unsentForms, type FormHere } from "@/lib/form-status"
+import { formsHere, howToSend, isDone, leftOnDevice, nextStep, notShownYet, overlayStatus, unsentForms, type FormHere } from "@/lib/form-status"
 import type { EquipmentProgress } from "@/lib/inspection-progress"
 import type { ItiranInputStepId } from "@/lib/itiran-input-flow"
 
@@ -74,20 +74,80 @@ describe("一覧の札", () => {
     })
 })
 
+describe("結果出力の中身が、このタブで保存した分より古いか", () => {
+    const saved = (id: ItiranInputStepId, at: string, owner = "me", itiranId = "i1") =>
+        [draftKey(TABLE[id]!, itiranId, owner), { payload: {}, updatedAt: at }] as [string, { payload: unknown; updatedAt: string }]
+    it("★書いてすぐ移ると、保存より先に画面ができる。あとの保存に気づく（PDF に、最後に書いた分が入らない）", () => {
+        expect(notShownYet([saved("shokaki", T(10))], "me", "i1", { shokaki: T(5) })).toBe(Date.parse(T(10)))
+        expect(notShownYet([saved("shokaki", T(10))], "me", "i1", { shokaki: null })).toBe(Date.parse(T(10)))
+        expect(notShownYet([saved("shokaki", T(10)), saved("shokasen", T(12))], "me", "i1", { shokaki: null, shokasen: null })).toBe(Date.parse(T(12)))
+    })
+    it("画面に入っていれば・ほかの人があとから直していれば、読み直さない", () => {
+        for (const at of [T(10), T(10).replace("Z", "+00:00"), T(11)]) expect(notShownYet([saved("shokaki", T(10))], "me", "i1", { shokaki: at })).toBe(0)
+        expect(notShownYet([], "me", "i1", { shokaki: null })).toBe(0)
+    })
+    it("★ほかの点検・ほかの人・いまの設備に無い点検票では、読み直さない（読み直しても、ずっと古いままになる）", () => {
+        const others = [saved("shokaki", T(10), "other"), saved("shokaki", T(10), "me", "i2"), saved("shokasen", T(10))]
+        expect(notShownYet(others, "me", "i1", { shokaki: null })).toBe(0)
+        expect(notShownYet([saved("shokaki", T(10))], null, "i1", { shokaki: null })).toBe(0)
+    })
+})
+
+describe("結果出力を止めておく、端末にだけある点検票", () => {
+    const shown = { shokaki: T(5), shokasen: null }
+    const left = (drafts: StoredDraft[], sending = false, owner: string | null = "me") => leftOnDevice(drafts, owner, "i1", shown, () => sending)
+    it("★まだ送れていない枚数を数える。いま送っているものは分ける（どちらも、画面の中身には入っていない）", () => {
+        expect(left([draft("shokaki"), draft("shokasen")])).toEqual({ waiting: 2, sending: false })
+        expect(left([draft("shokaki")], true)).toEqual({ waiting: 0, sending: true })
+        expect(leftOnDevice([draft("shokaki"), draft("shokasen")], "me", "i1", shown, (key) => key.includes(TABLE.shokasen!))).toEqual({ waiting: 1, sending: true })
+    })
+    it("送れたもの・ほかの人・ほかの点検・いまの設備に無いものでは止めない", () => {
+        const none = { waiting: 0, sending: false }
+        expect(left([draft("shokaki", synced(T(30)))])).toEqual(none)
+        expect(left([draft("shokaki", {}, false, "other"), draft("shokaki", {}, false, "me", "i2")])).toEqual(none)
+        expect(leftOnDevice([draft("shokasen")], "me", "i1", { shokaki: null }, idle)).toEqual(none)
+        expect(left([draft("shokaki")], false, null)).toEqual(none)
+    })
+    it("★開いても戻らない控え（前の版で、サーバーのほうが新しい）では止めない（送りようがなく、ずっと止まる）", () => {
+        expect(leftOnDevice([draft("shokaki", { base: undefined })], "me", "i1", { shokaki: T(20) }, idle).waiting).toBe(0)
+        expect(leftOnDevice([draft("shokaki", { base: undefined })], "me", "i1", { shokaki: T(5) }, idle).waiting).toBe(1)
+    })
+})
+
 describe("次に押す大きいボタン", () => {
     const done = { ...step({ ready: true, href: "/done" }), unsent: false, clash: false }
     const unsent = { ...step({ ready: true, href: "/unsent" }), unsent: true, clash: false }
     const todo = { ...step({ stepId: "shokasen", title: "屋内消火栓", href: "/todo" }), unsent: false, clash: false }
+    const forms = (how: "wait" | "choose" | "open", id: ItiranInputStepId = "shokaki") => ({ id, how })
     it("まだ書いていないもの → 送れていないもの → 結果出力", () => {
-        expect(nextStep([unsent, done, todo], ["shokaki"], LINKS)).toEqual({ href: "/todo", label: "次の様式を入力: 屋内消火栓", complete: false })
-        expect(nextStep([{ ...todo, ready: true, defaulted: true }], [], LINKS).label).toBe("次の様式を確認: 屋内消火栓")
-        expect(nextStep([{ ...todo, ready: true, unconfirmed: true }], [], LINKS).label).toBe("次の様式を確認: 屋内消火栓")
-        expect(nextStep([unsent, done], ["shokaki"], LINKS)).toMatchObject({ href: "/f/shokaki", label: expect.stringContaining("まだ送れていない点検票を開く"), complete: false })
+        expect(nextStep([unsent, done, todo], [forms("wait")], LINKS)).toEqual({ href: "/todo", label: "次の様式を入力: 屋内消火栓", complete: false })
+        expect(nextStep([{ ...todo, ready: true, defaulted: true }], [], LINKS)).toMatchObject({ label: "次の様式を確認: 屋内消火栓" })
+        expect(nextStep([{ ...todo, ready: true, unconfirmed: true }], [], LINKS)).toMatchObject({ label: "次の様式を確認: 屋内消火栓" })
         expect(nextStep([done], [], LINKS)).toEqual({ href: "/out", label: "結果出力へ", complete: true })
     })
+    it("★端末にだけある点検票でも、「確かめました」がまだなら、先に開いてもらう（「ぜんぶ書けました」と言わない）", () => {
+        const forgot = { ...step({ stepId: "shokasen", title: "屋内消火栓", ready: true, defaulted: true, href: "/forgot" }), unsent: true, clash: false }
+        expect(nextStep([unsent, forgot], [forms("wait"), forms("wait", "shokasen")], LINKS)).toEqual({ href: "/forgot", label: "次の様式を確認: 屋内消火栓", complete: false })
+        // ほかの人とぶつかっているものは、残すほうを選ぶのが先
+        expect(nextStep([unsent, { ...forgot, clash: true }], [forms("wait"), forms("choose", "shokasen")], LINKS)).toMatchObject({ href: "/f/shokasen", label: expect.stringContaining("残すほうを選ぶ") })
+        // 複製の「要確認」は、送れれば消えるので、待つだけでよい
+        expect(nextStep([{ ...unsent, unconfirmed: true }], [forms("wait")], LINKS)).toEqual({ send: 1, complete: false })
+    })
+    it("★書き終えて送るだけなら、点検票を開かせずに、送る枚数を言う（開いても何も終わらず、点検票をぐるぐる回る）", () => {
+        expect(nextStep([unsent, done], [forms("wait"), forms("wait", "shokasen")], LINKS)).toEqual({ send: 2, complete: false })
+    })
+    it("★本人が選ぶもの・開かないと送れないものは、先に開いてもらう", () => {
+        expect(nextStep([unsent, done], [forms("wait", "shokasen"), forms("choose")], LINKS)).toEqual({ href: "/f/shokaki", label: "残すほうを選ぶ: 消火器点検票（別記様式1）", complete: false })
+        expect(nextStep([unsent, done], [forms("open")], LINKS)).toMatchObject({ href: "/f/shokaki", label: expect.stringContaining("まだ送れていない点検票を開く") })
+    })
+    it("送り方: ぶつかったもの・版の記録が無い控え・そのほか", () => {
+        const map = new Map([["shokaki", here({ unsent: true, kept: true, clash: true })], ["shokasen", here({ unsent: true, kept: true })], ["foam", here({ unsent: true })]] as const)
+        expect(howToSend(map, ["shokaki", "shokasen", "foam"]).map((f) => f.how)).toEqual(["choose", "wait", "open"])
+    })
     it("★一覧に無い設備の点検票でも、送れていないうちは「結果出力へ」と言わない", () => {
-        const forms = unsentForms(new Map([["shokasen", here({ unsent: true, kept: true })]] as const), [step({ ready: true, updatedAt: T(1) })])
+        const map = new Map([["shokasen", here({ unsent: true, kept: true })]] as const)
+        const forms = unsentForms(map, [step({ ready: true, updatedAt: T(1) })])
         expect(forms).toEqual(["shokasen"])
-        expect(nextStep([done], forms, LINKS).complete).toBe(false)
+        expect(nextStep([done], howToSend(map, forms), LINKS)).toEqual({ send: 1, complete: false })
     })
 })

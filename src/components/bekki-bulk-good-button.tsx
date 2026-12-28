@@ -114,7 +114,8 @@ export function BekkiBulkGoodButton({
         return (
             <div className={`rounded-lg border px-4 pt-3 ${confirmed ? "border-emerald-700 bg-emerald-50 text-emerald-950" : "border-amber-500 bg-amber-50 text-amber-950"}`}>
                 <p className="text-[17px] font-bold leading-normal">
-                    {resumed || confirmed
+                    {/* ★「確かめました」を押しただけでは替えない（行数が減って、見ている所がずれる）。確かめ済みで開いたときは、resumed も true */}
+                    {resumed
                         ? <>前に書いたものが<span className="inline-block">入っています</span><span className="inline-block">（良 {good} 行・否 {bad} 行）。</span></>
                         : <>{kikiRowsOnly && <span className="inline-block">機器点検の行は、</span>}<span className="inline-block">はじめは全部「良」です。</span><br />悪い所だけ「否」を<span className="inline-block">押してください。</span></>}
                 </p>

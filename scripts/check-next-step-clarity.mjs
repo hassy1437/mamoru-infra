@@ -94,10 +94,12 @@ function wiring(files) {
     has(F.hub, /<h1 className="mt-4 text-2xl font-bold text-slate-900">点検票（別記様式）の入力<\/h1>/, "点検票の一覧に見出しが無い")
     // ★2026-12-27: 一覧の本体は itiran-progress.tsx、数え方と次の行き先は form-status.ts に分けた（中身の確かめは form-status.test.ts）
     has(F.hub, /<ItiranProgress soukatsuId=\{id\} itiranId=\{itiranId\} steps=\{progressSteps\} clonedAt=\{clonedAt\}>/, "点検票の一覧の画面が、進み具合を出していない")
-    has(F.status, /steps\.find\(\(s\) => !s\.unsent && \(!s\.ready \|\| s\.unconfirmed \|\| s\.defaulted\)\)/, "判定が初期値のままの点検票を、主のボタンが飛ばす")
-    has(F.status, /if \(unsent\[0\]\) return \{[^\n]*complete: false \}\n/, "まだ送れていない点検票が残っているのに、主のボタンが「結果出力へ」になる")
+    has(F.status, /steps\.find\(\(s\) => !s\.ready \|\| \(s\.defaulted && !s\.clash\) \|\| \(s\.unconfirmed && !s\.unsent\)\)/, "判定が初期値のままの点検票を、主のボタンが飛ばす")
+    has(F.status, /if \(unsent\.length > 0\) return \{ send: unsent\.length, complete: false \}\n/, "まだ送れていない点検票が残っているのに、主のボタンが「結果出力へ」になる")
+    has(F.status, /if \(byHand\) return \{[^\n]*"残すほうを選ぶ"[^\n]*complete: false \}\n/, "残すほうを選ぶ点検票があるのに、主のボタンがそこへ行かない（送るボタンを押しても終わらない）")
+    has(F.hubList, /"send" in next \? \(\s*<SendWaiting /, "点検票を書き終えて送るだけのとき、主のボタンで送れない")
     has(F.hubList, />\s*初期値のまま\s*</, "点検票の一覧で、判定が初期値のままの様式を見分けられない")
-    has(F.hubList, /step\.unsent \? \(\s*<span className=\{CHIP\}>\{step\.clash \? "残すほうを選ぶ" : "まだ送れていません"\}<\/span>/, "点検票の一覧で、まだ送れていない様式（電波を待つもの・残すほうを選ぶもの）を見分けられない")
+    has(F.hubList, /step\.unsent \? \(\s*<span className=\{CHIP\}>\{step\.clash \? "残すほうを選ぶ" : step\.defaulted \? "初期値のまま" : "まだ送れていません"\}<\/span>/, "点検票の一覧で、まだ送れていない様式（電波を待つもの・残すほうを選ぶもの）を見分けられない")
     has(F.progress, /\.select\("id, updated_at, defaulted:payload->judgments_defaulted"\)/, "点検票の進み具合が判定の初期値の印を読んでいない")
     has(F.status, /export const isDone = \(s: FormStatus\): boolean => s\.ready && !s\.defaulted && !s\.unconfirmed && !s\.unsent\n/, "開いただけの点検票を「完了」に数える")
     has(F.hubList, /shown\.filter\(isDone\)\.length/, "「完了」の数え方が、一覧だけ別になっている")
@@ -131,11 +133,15 @@ if (SELF_TEST) {
         ["物件の保存のあと一覧に戻す", mut(F.propForm, 'router.push(savedId ? `/properties/${savedId}` : "/properties")', 'router.push("/properties")'), "その物件の画面へ行かない"],
         ["点検者一覧表の入力画面の行き先を外す", mut(F.itiranPage, "if (existing) redirect(", "if (false) redirect("), "2 つ目ができる"],
         ["保存ボタンを「保存してプレビューへ」に戻す", mut(F.itiranForm, '"保存して点検票の入力へ"', '"保存してプレビューへ"'), "プレビューへ"],
-        ["初期値のままを主のボタンが飛ばす", mut(F.status, " || s.defaulted))", "))"), "飛ばす"],
+        ["初期値のままを主のボタンが飛ばす", mut(F.status, " || (s.defaulted && !s.clash)", ""), "飛ばす"],
+        ["端末にだけある点検票の、確かめ忘れを主のボタンが飛ばす", mut(F.status, "(s.defaulted && !s.clash)", "(s.defaulted && !s.unsent)"), "飛ばす"],
+        ["端末にだけある点検票の、確かめ忘れが行の札で分からない", mut(F.hubList, 'step.defaulted ? "初期値のまま" : ', ""), "まだ送れていない様式"],
         ["開いただけを完了に数える", mut(F.status, "s.ready && !s.defaulted && !s.unconfirmed && !s.unsent", "s.ready"), "開いただけ"],
         ["一覧だけ別の数え方にする", mut(F.hubList, "shown.filter(isDone).length", "shown.filter((s) => s.ready).length"), "一覧だけ別"],
         ["一覧の画面から進み具合を外す", mut(F.hub, "<ItiranProgress soukatsuId", "<ItiranProgressX soukatsuId"), "進み具合を出していない"],
-        ["まだ送れていないのに「結果出力へ」にする", mut(F.status, "if (unsent[0]) return {", "if (false) return {"), "結果出力へ"],
+        ["まだ送れていないのに「結果出力へ」にする", mut(F.status, "if (unsent.length > 0) return {", "if (false) return {"), "結果出力へ"],
+        ["残すほうを選ぶ点検票へ行かせない", mut(F.status, "if (byHand) return {", "if (false) return {"), "送るボタンを押しても終わらない"],
+        ["書き終えても送るボタンを出さない", mut(F.hubList, '"send" in next ? (', '"send" in next && false ? ('), "主のボタンで送れない"],
         ["「まだ送れていません」の印を外す", mut(F.hubList, '"まだ送れていません"', '""'), "まだ送れていない様式"],
         ["ぶつかって止まっているのに、電波のせいに見せる", mut(F.hubList, 'step.clash ? "残すほうを選ぶ" : ', ""), "残すほうを選ぶもの"],
         ["戻るを「別記ハブ」に戻す", mut(F.nav, "&larr; 点検票の一覧に戻る", "&larr; 別記ハブに戻る"), "と呼んでいる"],

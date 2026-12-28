@@ -1,3 +1,4 @@
+import { COPY_MAX_AGE_MS } from "@/lib/draft-rules"
 import { keepResending } from "@/lib/resend"
 import { isSendingAny } from "@/lib/send-lane"
 
@@ -30,6 +31,10 @@ const UNKNOWN: Readiness = { states: null, busy: false, reached: false }
 const HERE_MS = 2_000
 /** 答えを待つ上限。sw.js の待つ上限（画面 20 秒＋部品 20 秒）より長く */
 const ANSWER_MS = 50_000
+/** 「次へ」を出すまでに待つ上限 */
+const CAN_OPEN_MS = 3_000
+/** 写しを端末に入れた時刻（public/sw.js の KEPT_AT_HEADER） */
+const KEPT_AT_HEADER = "x-kept-at"
 /** 一覧を出したままのとき、写しが古くなっていないかを見直す間隔 */
 const LOOK_AGAIN_MS = 60 * 60 * 1000
 const SENDING_CHECK_MS = 500
@@ -64,6 +69,29 @@ function ask<T>(worker: ServiceWorker, message: object): Promise<T | null> {
         }
         worker.postMessage(message, [channel.port2])
     })
+}
+
+/**
+ * その点検票が、いま圏外でも開けるか（分からなければ false）。
+ * ★上の current は使わない。圏外でリンクを押すと画面ごと開き直すので、一覧で調べた結果は次の点検票に残っていない
+ */
+export async function canOpenOffline(path: string): Promise<boolean> {
+    // ★ready は、部品が無い端末では返ってこない
+    const worker = typeof navigator === "undefined" ? null : navigator.serviceWorker?.controller
+    if (!worker) return false
+    const form: FormToKeep = { path, version: "" }
+    const found = await Promise.race([ask<KeptState[]>(worker, { type: "look-forms", forms: [form] }).catch(() => null), wait(CAN_OPEN_MS)])
+    return Array.isArray(found) && found[0] !== "none"
+}
+
+/** 点検票の一覧の写しが、端末にあるか。★一覧を通らずに点検票を開いたときは無い */
+export async function hasListCopy(path: string): Promise<boolean> {
+    try {
+        const kept = await caches.match(path, { ignoreVary: true })
+        return !!kept && Math.abs(Date.now() - Number(kept.headers.get(KEPT_AT_HEADER) ?? 0)) < COPY_MAX_AGE_MS
+    } catch {
+        return false
+    }
 }
 
 /** @param forms 入れたい順（まだ書いていないものから） */

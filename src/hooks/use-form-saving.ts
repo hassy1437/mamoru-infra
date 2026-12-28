@@ -1,11 +1,13 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { toast } from "sonner"
 import type { SaveNoticeInfo } from "@/components/save-notice"
 import type { useFormDraft } from "@/hooks/use-form-draft"
+import type { NotSent } from "@/hooks/use-next-form"
 import { formatJstShort, formatJstTime } from "@/lib/date-utils"
-import { CHOOSE_FIRST, NOT_SAVED_ANYWHERE, NOT_SWAPPED, RESTORED_FROM_DEVICE, SAVED_ON_DEVICE_SHORT, SENT_LATER } from "@/lib/draft-messages"
+import { CHOOSE_FIRST, NOT_SAVED_ANYWHERE, NOT_SAVED_SHORT, NOT_SENT_SHORT, NOT_SWAPPED, RESTORED_FROM_DEVICE, SAVED_ON_DEVICE_SHORT, SAVING_NOW, SENT_LATER, SENT_TOAST } from "@/lib/draft-messages"
 import type { NewerSave, SaveResult } from "@/lib/draft-saver"
 import { friendlyError } from "@/lib/error-messages"
 import { keepResending } from "@/lib/resend"
@@ -39,8 +41,11 @@ export function useFormSaving<P>({
     /** 「保存」を押したときの大きな知らせ */
     const [saveNotice, setSaveNotice] = useState<SaveNoticeInfo | null>(null)
     const closeSaveNotice = useCallback(() => setSaveNotice(null), [])
-    /** 端末にだけあって、まだ送れていないか（圏外では次の画面が開かず行き止まりになるので、「次へ進む」を出さない） */
-    const [unsent, setUnsent] = useState(false)
+    /** いちばん新しい中身が、サーバーに届いていないわけ（「次へ進む」を出すかどうかは src/hooks/use-next-form.ts） */
+    const [notSent, setNotSent] = useState<NotSent>(null)
+    /** 「確かめました」を押した回数と、その保存の返事を待っているか */
+    const [confirms, setConfirms] = useState(0)
+    const [confirming, setConfirming] = useState(false)
     /** どちらを残すか、選んでもらっている保存 */
     const [pending, setPending] = useState<{ newer: NewerSave; onDevice: boolean } | null>(null)
     /** その窓を出しているか（「このまま続ける」のあとは閉じて、帯から開き直せる。帯からは、選ぶところを出す） */
@@ -57,13 +62,15 @@ export function useFormSaving<P>({
             if (quiet) return false
             const text = result.error ? friendlyError(result.error.message) : NOT_SAVED_ANYWHERE
             setError(text)
+            setNotSent("failed")
+            setSaveMessage(result.error ? NOT_SENT_SHORT : NOT_SAVED_SHORT)
             toast.error(text)
             // ★前の保存の「電波が戻ったときに送ります」を残さない（待っても送れない）
             setSaveNotice(null)
             return false
         }
         setError(null)
-        setUnsent(result.where === "device" || result.where === "newer")
+        setNotSent(result.where === "device" || result.where === "newer" ? result.where : null)
         if (result.where === "newer") {
             setSaveMessage(CHOOSE_FIRST)
             setSaveNotice(null)
@@ -97,10 +104,30 @@ export function useFormSaving<P>({
     }, [])
     const handleSave = useCallback(() => press(() => persistDraft()), [persistDraft, press])
 
+    /**
+     * 「確かめました」を押したら、すぐ保存する。★保存できてから「次へ進む」を出す（以前は、押しても何も起きず、次に何をするのか分からなかった）。
+     *   印が中身に入った次の描画で送る。押した所でそのまま送ると、印の付いていない 1 つ前の中身が入る
+     * ★その前の「保存」の大きな知らせは消す（残っていると、保存できる前に「次へ」が出る）
+     */
+    const saveConfirmed = useCallback(() => { setSaveNotice(null); setConfirming(true); setConfirms((n) => n + 1) }, [])
+    const latestConfirm = useRef<() => Promise<void>>(async () => {})
+    useEffect(() => {
+        latestConfirm.current = async () => {
+            setSaveMessage(SAVING_NOW)
+            const where = await persistDraft(false)
+            setSaveMessage((now) => (now === SAVING_NOW ? null : now))
+            // ★圏外では、次の点検票へ進めないことがある。帯には行き先しか出ないので、わけは大きな知らせで
+            if (where === "device") setSaveNotice({ at: Date.now(), where })
+            setConfirming(false)
+            latest.current.onPressed()
+        }
+    })
+    useEffect(() => { if (confirms > 0) void latestConfirm.current() }, [confirms])
+
     const resend = async (quiet: boolean) => {
         const where = show(await save({ byUser: false }), { byUser: false, quiet })
         if (where === "server") {
-            toast.success(SENT_LATER)
+            toast.success(SENT_LATER, { id: SENT_TOAST })
             // 「まだ送れていません」の大きな知らせが出ていれば、替える
             setSaveNotice((now) => now && { at: Date.now(), where })
         }
@@ -121,13 +148,13 @@ export function useFormSaving<P>({
     const handleTakeTheirs = useCallback(async () => {
         try {
             const theirs = await takeTheirs()
-            if (theirs) latest.current.fill(theirs)
+            if (theirs) flushSync(() => latest.current.fill(theirs))
         } catch {
             toast.error(NOT_SWAPPED)
             return
         }
         told.current = false
-        setUnsent(false)
+        setNotSent(null)
         setSaveMessage(savedLabel(pending?.newer.updatedAt))
         setPending(null)
     }, [pending, takeTheirs])
@@ -135,7 +162,7 @@ export function useFormSaving<P>({
 
     /** 端末の控えを画面に入れたとき */
     const showRestored = useCallback((found: { unsent: boolean; savedAt: string }) => {
-        setUnsent(found.unsent)
+        setNotSent(found.unsent ? "device" : null)
         if (found.unsent) setReturned((n) => n + 1)
         setSaveMessage(found.unsent ? RESTORED_FROM_DEVICE : savedLabel(found.savedAt))
     }, [])
@@ -145,7 +172,7 @@ export function useFormSaving<P>({
     const chooseReminder = pending && !choosing ? { text: "残すほうを選ぶ", onPress: () => setChoosing("pick") } : null
 
     return {
-        persistDraft, handleSave, saving, error, setError, saveMessage, setSaveMessage, saveNotice, closeSaveNotice, unsent, showRestored,
+        persistDraft, handleSave, saveConfirmed, saving, confirming, error, setError, saveMessage, setSaveMessage, saveNotice, closeSaveNotice, notSent, showRestored,
         choice, chooseReminder, handleKeepMine, handleTakeTheirs, chooseLater,
     }
 }

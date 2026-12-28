@@ -40,7 +40,7 @@ async function inStore<T>(store: string, mode: IDBTransactionMode, work: (os: ID
 }
 
 /** このタブの名前（読み込み直すと変わる） */
-const TAB = Math.random().toString(36).slice(2)
+export const THIS_TAB = Math.random().toString(36).slice(2)
 
 /**
  * 控えを残す（まだサーバーに送れていないものとして。synced … サーバーにある中身をそのまま残す）。
@@ -48,11 +48,11 @@ const TAB = Math.random().toString(36).slice(2)
  */
 export async function saveDraftLocal(key: string, payload: unknown, owner: string | null, base: DraftBase, synced = false): Promise<boolean> {
     const now = new Date().toISOString()
-    const record: DraftRecord = { payload, savedAt: now, base, tab: TAB, ...(owner ? { owner } : {}), ...(synced ? { syncedAt: now } : {}) }
+    const record: DraftRecord = { payload, savedAt: now, base, tab: THIS_TAB, ...(owner ? { owner } : {}), ...(synced ? { syncedAt: now } : {}) }
     return (await inStore<boolean>(DRAFT_STORE, "readwrite", (os, done) => {
         const req = os.get(key)
         req.onsuccess = () => {
-            if (!canReplaceDraft(req.result as DraftRecord | undefined, base, TAB)) return
+            if (!canReplaceDraft(req.result as DraftRecord | undefined, base, THIS_TAB)) return
             os.put(record, key)
             done(true)
         }

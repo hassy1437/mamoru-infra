@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import { ArrowDown, ArrowRight, Eye, Loader2, Save } from "lucide-react"
+import { AlertCircle, ArrowDown, ArrowRight, ChevronDown, ChevronUp, Eye, Loader2, Save } from "lucide-react"
 import { RowFinderButton, RowFinderSheet, type FinderGroup } from "@/components/row-finder"
 import { useBottomBarSpace } from "@/lib/use-bottom-bar-space"
 
@@ -10,6 +10,43 @@ import { useBottomBarSpace } from "@/lib/use-bottom-bar-space"
 const TALL = "relative h-13 before:absolute before:inset-x-0 before:-top-2 before:bottom-0 before:content-['']"
 
 type Section = { title: string; el: Element }
+
+/**
+ * 保存・プレビューの失敗のわけ。2 行まで見せて、入り切らないときは押すとその場で全文が開く（2026-12-28）。
+ * ★以前は小さな字 1 行で途中で切れ、押すとページのいちばん下へ飛んで、書いていた所を見失った
+ * ★ボタンの上に出す。下に足すと、押そうとした「保存」がずれる
+ */
+function BarError({ text }: { text: string }) {
+    const [open, setOpen] = useState(false)
+    const [cut, setCut] = useState(false)
+    const watch = useCallback((el: HTMLParagraphElement | null) => {
+        if (!el) return
+        const look = () => { if (el.dataset.open === "false") setCut(el.scrollHeight > el.clientHeight + 1) }
+        const observer = new ResizeObserver(look)
+        observer.observe(el)
+        return () => observer.disconnect()
+    }, [])
+    return (
+        <div className="relative mb-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800">
+            <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                <p ref={watch} role="alert" data-open={open} className={`min-w-0 flex-1 whitespace-pre-line text-[15px] font-medium leading-snug ${open ? "max-h-[40dvh] overflow-y-auto" : "line-clamp-2"}`}>{text}</p>
+            </div>
+            {cut && (
+                // ★閉じている間は、文のどこを押しても開く
+                <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpen(!open)}
+                    className={`-mb-2 ml-7 inline-flex min-h-11 items-center gap-1 text-[15px] font-bold underline underline-offset-4 ${open ? "" : "before:absolute before:inset-0 before:content-['']"}`}
+                >
+                    {open ? "閉じる" : "全文を見る"}
+                    {open ? <ChevronUp className="h-4 w-4" aria-hidden="true" /> : <ChevronDown className="h-4 w-4" aria-hidden="true" />}
+                </button>
+            )}
+        </div>
+    )
+}
 
 /**
  * 点検票の画面下に固定する操作の帯（スマホだけ・2026-10-20）。
@@ -52,7 +89,7 @@ export default function FormActionBar({
     goal?: { text: string; onPress: () => void } | null
     /** 入れ終えたあとの行き先（reminder があるときは出さない） */
     next?: { href: string; text: string } | null
-    /** ★保存・プレビューの失敗。今までは一番下にしか出ず、帯から押すと見えない */
+    /** 保存・プレビューの失敗のわけ（ページのいちばん下にも出る） */
     error?: string | null
 }) {
     const [sections, setSections] = useState<Section[]>([])
@@ -89,6 +126,7 @@ export default function FormActionBar({
                 ref={barRef}
                 className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-[0_-2px_8px_rgba(15,23,42,0.06)] backdrop-blur md:hidden"
             >
+                {error && <BarError key={error} text={error} />}
                 <div className="flex items-center gap-2">
                     {finder ? <RowFinderButton sheetRef={sheetRef} /> : (
                         <select
@@ -124,16 +162,7 @@ export default function FormActionBar({
                         プレビュー
                     </button>
                 </div>
-                {error ? (
-                    <button
-                        type="button"
-                        role="alert"
-                        onClick={() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" })}
-                        className="mt-1 block w-full truncate text-left text-xs text-red-600"
-                    >
-                        {error}（押すと一番下に全文）
-                    </button>
-                ) : finder ? (
+                {finder ? (
                     // ★右の字が無いときも同じ高さにする。「確かめました」を押すと右の字が消えて、上の「保存」が下へずれた（2026-12-26 の模擬の人の試し）
                     <div className="-mb-1 flex min-h-11 items-center gap-1 text-sm text-slate-700">
                         <p role="status" className="min-w-0 truncate">{message ?? "入力は自動で保存されます"}</p>

@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from "react"
 import { CheckCircle2, Loader2, WifiOff } from "lucide-react"
+import { useOnline } from "@/hooks/use-online"
 import type { EquipmentProgress } from "@/lib/inspection-progress"
 import { getReadiness, noReadiness, onReadinessChanged, prepareForms, readinessOf, readyLine, type Readiness } from "@/lib/offline-ready"
 
@@ -15,22 +16,13 @@ export function useOfflineReady(steps: readonly EquipmentProgress[]): Readiness 
     return readinessOf(now, steps.map((s) => s.href))
 }
 
-const onLineChanged = (listener: () => void) => {
-    window.addEventListener("online", listener)
-    window.addEventListener("offline", listener)
-    return () => {
-        window.removeEventListener("online", listener)
-        window.removeEventListener("offline", listener)
-    }
-}
-
 const TONE = { ready: "text-emerald-800", busy: "text-slate-600", notice: "text-amber-900" }
 /** 降りる前に気づいてほしいものだけ、地の色を付ける */
 const GROUND = { ready: "", busy: "", notice: "rounded-lg bg-amber-100" }
 
 /** 圏外でも点検票が開けるかの 1 行（文の決まりは src/lib/offline-ready.ts） */
 export default function OfflineReadyLine({ readiness, className = "" }: { readiness: Readiness; className?: string }) {
-    const online = useSyncExternalStore(onLineChanged, () => navigator.onLine, () => true)
+    const online = useOnline()
     const line = readyLine(readiness, online)
     const Icon = line?.tone === "ready" ? CheckCircle2 : line?.tone === "busy" ? Loader2 : WifiOff
     // ★あとから出る・替わるので、高さを 2 行ぶん先に取っておく（下の点検票が動いて、押し間違えないように）

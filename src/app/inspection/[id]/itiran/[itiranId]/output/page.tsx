@@ -26,7 +26,8 @@ import WithdrawnMatchNotice from "@/components/withdrawn-match-notice"
 import { withdrawnAtOf } from "@/lib/match-withdrawn"
 import { checkReportReadiness, readinessBoxTitle } from "@/lib/report-readiness"
 import { formatJstDateTime } from "@/lib/date-utils"
-import { loadBekkiPayloads } from "@/lib/bekki-payloads"
+import { loadBekkiForms } from "@/lib/bekki-payloads"
+import OutputFreshness from "@/components/output-freshness"
 import ReportReadinessBox from "@/components/report-readiness-box"
 
 export default async function OutputPage({
@@ -100,7 +101,7 @@ export default async function OutputPage({
     const applicableStepIds = applicableSteps.map((s) => s.id)
 
     // 点検票（別記）の保存内容を様式ごとに読む（総括表の確認の画面と同じ読み方・src/lib/bekki-payloads.ts）
-    const bekkiPayloads = await loadBekkiPayloads(supabase, itiranId, applicableStepIds)
+    const { payloads: bekkiPayloads, savedAt, unread } = await loadBekkiForms(supabase, itiranId, applicableStepIds)
 
     // ★出力前の不備チェック（src/lib/report-readiness.ts・2026-10-19 打合せ #101）。
     //   総括表の必須・点検者1の氏名と資格・別記の「否」の不良内容・未入力の様式・総括表の判定と別記の「否」。★止めない（PDF・納品はそのまま）
@@ -151,6 +152,7 @@ export default async function OutputPage({
 
     return (
         <div className="min-h-screen bg-canvas p-4 md:p-8">
+            <OutputFreshness itiranId={itiranId} savedAt={savedAt} unread={unread.length > 0} list={`/inspection/${id}/itiran/${itiranId}`} />
             <div className="max-w-3xl mx-auto space-y-6">
                 <Breadcrumb items={[
                     { label: "点検", href: "/inspection" },

@@ -30,20 +30,22 @@ export default async function ItiranDetailPage({
 
     const { data: soukatsu } = await supabase
         .from("inspection_soukatsu")
-        .select("building_name, property_id, cloned_at")
+        .select("building_name, property_id, cloned_at, updated_at")
         .eq("id", id)
         .single()
 
     const { data: property } = soukatsu?.property_id
-        ? await supabase.from("properties").select("equipment_types, source_match_id, withdrawn_at").eq("id", soukatsu.property_id).single()
-        : { data: null as { equipment_types: unknown; source_match_id: string | null; withdrawn_at: string | null } | null }
+        ? await supabase.from("properties").select("equipment_types, source_match_id, withdrawn_at, updated_at").eq("id", soukatsu.property_id).single()
+        : { data: null as { equipment_types: unknown; source_match_id: string | null; withdrawn_at: string | null; updated_at: string } | null }
     // ★成約が取り消された物件（納品できない）。別記を入力し終える前に分かるように出す（総点検 B3）
     const withdrawnAt = withdrawnAtOf(property)
 
     // 複製由来の判定は cloned_at に統一（ゲート/未確認判定と同列。cloned_from は FK が
     // ON DELETE SET NULL で複製元削除時に NULL 化するため由来記録専用にし、判定には使わない）。
     const clonedAt = (soukatsu?.cloned_at as string | null) ?? null
-    const progressSteps = await getEquipmentProgress(supabase, itiranId, id, property?.equipment_types, clonedAt)
+    const progressSteps = await getEquipmentProgress(supabase, itiranId, id, property?.equipment_types, clonedAt, [
+        record.updated_at, soukatsu?.updated_at, property?.updated_at, process.env.VERCEL_GIT_COMMIT_SHA,
+    ])
 
     return (
         <div className="min-h-screen bg-canvas p-4 md:p-8">

@@ -4,6 +4,7 @@ import { useEffect } from "react"
 import { useAuth } from "@/components/auth-provider"
 import { reconcileDrafts, sweepDrafts } from "@/lib/device-copies"
 import { hasSessionCookie } from "@/lib/end-session"
+import { stopPreparing } from "@/lib/offline-ready"
 import { createClient } from "@/lib/supabase/client"
 
 /** サーバーと比べるのは、タブを開いてから 1 回だけ（画面を移るたびに通信しない） */
@@ -39,6 +40,9 @@ export function DeviceCopiesKeeper() {
         }, COMPARE_DELAY_MS)
         return () => clearTimeout(timer)
     }, [ownerId])
+
+    // 利用者が替わったら、前の人の点検票を端末に入れるのをやめる
+    useEffect(() => (ownerId ? stopPreparing : undefined), [ownerId])
 
     // ★ログアウトしたあとの「戻る」で、ブラウザが覚えていた前の画面をそのまま出すことがある。ログインの印が無ければ開き直す
     useEffect(() => {

@@ -8,6 +8,8 @@ type Waiting = { work: Work<unknown>; done: Promise<unknown>; settle: (result: u
 const lanes = new Map<string, { waiting: Waiting | null }>()
 
 export const isSending = (key: string): boolean => lanes.has(key)
+/** どれか 1 つでも送っているか */
+export const isSendingAny = (): boolean => lanes.size > 0
 
 export function inTurn<T>(key: string, work: Work<T>): Promise<T> {
     const lane = lanes.get(key)

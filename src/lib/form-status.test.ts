@@ -7,7 +7,7 @@ import type { ItiranInputStepId } from "@/lib/itiran-input-flow"
 const TABLE: Partial<Record<ItiranInputStepId, string>> = { shokaki: "inspection_shokaki_bekki1", shokasen: "inspection_shokasen_bekki2" }
 const T = (min: number) => new Date(Date.UTC(2026, 11, 27, 0, min)).toISOString()
 const step = (over: Partial<EquipmentProgress> = {}): EquipmentProgress =>
-    ({ stepId: "shokaki", title: "消火器点検票", ready: false, unconfirmed: false, defaulted: false, updatedAt: null, href: "/shokaki", ...over })
+    ({ stepId: "shokaki", title: "消火器点検票", ready: false, unconfirmed: false, defaulted: false, updatedAt: null, version: "-", href: "/shokaki", ...over })
 const draft = (id: ItiranInputStepId, over: Partial<DraftRecord> = {}, defaulted = false, owner = "me", itiranId = "i1"): StoredDraft =>
     ({ key: draftKey(TABLE[id]!, itiranId, owner), record: { payload: { payload: { judgments_defaulted: defaulted } }, savedAt: T(10), owner, base: baseFrom(T(1), []), ...over } })
 const synced = (at: string): Partial<DraftRecord> => ({ syncedAt: at, base: baseFrom(at, []) })

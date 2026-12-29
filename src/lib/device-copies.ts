@@ -2,6 +2,7 @@ import { canForgetDraft, draftPayload, draftsToReview, parseDraftKey, sameJson, 
 import { forgetSaved } from "@/lib/last-saved"
 import { deleteDrafts, deletePhotos, listDrafts, listPhotoOwners, markDraftSynced } from "@/lib/local-draft"
 import { getItiranInputPageTitle } from "@/lib/itiran-input-flow"
+import { stopPreparing } from "@/lib/offline-ready"
 import { formTableToStep } from "@/lib/pdf-merge-config"
 import type { createClient } from "@/lib/supabase/client"
 
@@ -16,6 +17,7 @@ const PAGE_CACHE = /^mamoru-(pages-|infra-)/
 
 /** 画面の写しを消す。★読み込み中の画面があとから書き込まれないよう、写しを作る部品（sw.js）に頼む */
 export async function forgetPageCopies(timeoutMs = 2000): Promise<void> {
+    stopPreparing()
     try {
         const worker = (await navigator.serviceWorker?.getRegistration())?.active
         if (worker) {

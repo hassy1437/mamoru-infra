@@ -17,6 +17,7 @@ import {
     type Leftovers,
 } from "@/lib/device-copies"
 import { endSession, leaveSignedOut } from "@/lib/end-session"
+import { stopPreparing } from "@/lib/offline-ready"
 import { createClient } from "@/lib/supabase/client"
 
 /**
@@ -40,6 +41,8 @@ export function useLogoutFlow(after = "/login") {
     const [compared, setCompared] = useState(true)
 
     const finish = useCallback(async () => {
+        // ★取っている途中の画面が、ログアウトのあとに届かないようにする
+        stopPreparing()
         const online = navigator.onLine
         const { reached, cleared } = await endSession(createClient(), { online })
         if (!cleared) {

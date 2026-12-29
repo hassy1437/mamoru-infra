@@ -114,6 +114,13 @@ export type UnsentForm = { id: ItiranInputStepId; how: "wait" | "choose" | "open
 export const howToSend = (here: ReadonlyMap<ItiranInputStepId, FormHere>, unsent: readonly ItiranInputStepId[]): UnsentForm[] =>
     unsent.map((id) => ({ id, how: here.get(id)?.clash ? "choose" : here.get(id)?.kept ? "wait" : "open" }))
 
+/**
+ * 確かめ終えていて、送るのを待つだけのもの（開いても、することが無い）。
+ * ★一覧の印を「◉ 確かめましたを押す」と分ける。同じ印だと、もう一度押すのかと迷う（2026-12-29・iPhone の確かめで見つけた）
+ */
+export const onlyNeedsSending = (s: FormStatus, unsent: readonly UnsentForm[]): boolean =>
+    !s.defaulted && unsent.some((f) => f.id === s.stepId && f.how === "wait")
+
 export type NextStep = { href: string; label: string; complete: boolean } | { send: number; complete: false }
 
 /**

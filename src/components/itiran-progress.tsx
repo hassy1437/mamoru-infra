@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useCallback, useMemo, type ReactNode } from "react"
-import { ArrowRight, CheckCircle2, Circle, CircleDot, FileDown } from "lucide-react"
+import { ArrowRight, CheckCircle2, Circle, CircleDot, FileDown, Smartphone } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import OfflineReadyLine, { useOfflineReady } from "@/components/offline-ready-line"
 import UnsentForms, { SendWaiting } from "@/components/unsent-forms"
@@ -11,7 +11,7 @@ import { useOnline } from "@/hooks/use-online"
 import { useScreenRefresh } from "@/hooks/use-screen-refresh"
 import { useAfterSending, useSendDrafts, useSending } from "@/hooks/use-send-drafts"
 import type { StoredDraft } from "@/lib/draft-rules"
-import { formsHere, howToSend, isDone, nextStep, overlayStatus, unsentForms, type FormHere } from "@/lib/form-status"
+import { formsHere, howToSend, isDone, nextStep, onlyNeedsSending, overlayStatus, unsentForms, type FormHere } from "@/lib/form-status"
 import type { EquipmentProgress } from "@/lib/inspection-progress"
 import { buildItiranInputHref, type ItiranInputStepId } from "@/lib/itiran-input-flow"
 import { allLastSaved } from "@/lib/last-saved"
@@ -65,6 +65,7 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
 
     const total = shown.length
     const done = shown.filter(isDone).length
+    const toSend = shown.filter((s) => onlyNeedsSending(s, unsent)).length
     // ★圏外で書き終えたものは、送れば確認済みになる。「未確認」と数えると、「ぜんぶ書けました」と食い違う
     const unconfirmed = shown.filter((s) => s.unconfirmed && !s.unsent).length
     const confirmsOnSend = shown.some((s) => s.unconfirmed && s.unsent)
@@ -119,10 +120,12 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
             {/* 設備入力の進捗ダッシュボード */}
             {total > 0 && (
                 <div className={`${WIDTH} mb-6 bg-white rounded-xl border border-slate-200 p-6 space-y-4`}>
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3">
                         <h2 className="text-lg font-bold text-slate-800">点検票の進み具合</h2>
                         <span className="text-sm font-medium text-slate-600">
                             {done} / {total} 完了
+                            {/* ★「あと」は、残りが全部送るだけのときに限る（まだ書いていないものがあるのに「あと 1 枚」と読ませない） */}
+                            {toSend > 0 && <span className="inline-block">・{done + toSend === total && "あと "}{toSend} 枚は送るだけ</span>}
                         </span>
                     </div>
 
@@ -135,7 +138,8 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
                     </div>
 
                     <p className="text-xs leading-relaxed text-slate-500">
-                        ✓ 入れ終えた・<span className="text-amber-700">◉ 開いたが判定が初期値の「良」のまま（開いて確かめ、「確かめました」を押す）</span>・○ 未入力
+                        ✓ 入れ終えた・<span className="text-amber-700">◉ 開いたが判定が初期値の「良」のまま（開いて確かめ、「確かめました」を押す）</span>・<span className="inline-block">○ 未入力</span>
+                        {toSend > 0 && <>・<span className="inline-block text-brand-700"><Smartphone className="inline h-3.5 w-3.5 align-[-2px]" aria-hidden="true" /> 書き終えて、送るのを待っている</span></>}
                     </p>
 
                     {/* 設備一覧 */}
@@ -148,6 +152,8 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
                             >
                                 {isDone(step) ? (
                                     <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                                ) : onlyNeedsSending(step, unsent) ? (
+                                    <Smartphone className="w-5 h-5 text-brand-700 shrink-0" />
                                 ) : step.ready ? (
                                     <CircleDot className="w-5 h-5 text-amber-500 shrink-0" />
                                 ) : (

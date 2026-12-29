@@ -2,7 +2,7 @@ import { draftKey, draftPayload, isUnsentWithBase, parseDraftKey, toTime, versio
 import type { EquipmentProgress } from "@/lib/inspection-progress"
 import { getItiranInputPageTitle, type ItiranInputStepId } from "@/lib/itiran-input-flow"
 import type { SavedState } from "@/lib/last-saved"
-import { formTableToStep } from "@/lib/pdf-merge-config"
+import { formTableToStep, PDF_MERGE_CONFIG } from "@/lib/pdf-merge-config"
 
 /**
  * 点検票の一覧（未入力・初期値のまま・進み具合・次に押すボタン）に、このブラウザで保存した分・書いた分を重ねる。
@@ -57,6 +57,23 @@ export function formsHere(
 
 export type FormStatus = EquipmentProgress & { unsent: boolean; clash: boolean }
 
+/**
+ * 画面が出している保存の時刻（shown）より、このタブで保存した分のほうが新しいか。
+ * @returns 画面に入っていない保存のうち、いちばん新しい時刻（値）。無ければ 0。画面に無い設備の点検票は数えない
+ */
+export function notShownYet(
+    saved: readonly [key: string, state: SavedState][],
+    owner: string | null,
+    itiranId: string,
+    shown: Partial<Record<ItiranInputStepId, string | null>>,
+): number {
+    return Math.max(0, ...saved.map(([key, { updatedAt }]) => {
+        const k = parseDraftKey(key)
+        const step = k?.itiranId === itiranId && owner && k.owner === owner ? formTableToStep(k.table) : null
+        return step && step in shown && toTime(updatedAt) > toTime(shown[step]) ? toTime(updatedAt) : 0
+    }))
+}
+
 /** 開くと、書いたものが戻るか（版の記録が無い前の版の控えは、サーバーのほうが新しいと戻らない） */
 const comesBack = (here: FormHere, serverAt: string | null) => here.unsent && (here.kept || here.at > toTime(serverAt))
 
@@ -76,10 +93,39 @@ export const isDone = (s: FormStatus): boolean => s.ready && !s.defaulted && !s.
 export const unsentForms = (here: ReadonlyMap<ItiranInputStepId, FormHere>, steps: readonly EquipmentProgress[]): ItiranInputStepId[] =>
     [...here].filter(([id, h]) => comesBack(h, steps.find((s) => s.stepId === id)?.updatedAt ?? null)).map(([id]) => id)
 
-/** 次に押す大きいボタン。★送るだけのものより、まだ書いていない・確かめていないものを先に */
-export function nextStep(steps: readonly FormStatus[], unsent: readonly ItiranInputStepId[], links: { form: (id: ItiranInputStepId) => string; output: string }) {
-    const next = steps.find((s) => !s.unsent && (!s.ready || s.unconfirmed || s.defaulted))
+/**
+ * 端末にだけある点検票（結果出力の画面が読んだ保存の時刻 shown に照らす）。★残っている間は、結果出力の中身が古い（2026-12-28）
+ * @returns waiting … まだ送れていない枚数／sending … いま送っているものがある。画面に無い設備のものは数えない（PDF に入らない）
+ */
+export function leftOnDevice(
+    drafts: readonly StoredDraft[],
+    owner: string | null,
+    itiranId: string,
+    shown: Partial<Record<ItiranInputStepId, string | null>>,
+    isSending: (key: string) => boolean,
+): { waiting: number; sending: boolean } {
+    const left = [...formsHere(drafts, [], owner, itiranId, () => false)].filter(([id, h]) => id in shown && comesBack(h, shown[id] ?? null))
+    const waiting = left.filter(([id]) => !isSending(draftKey(PDF_MERGE_CONFIG[id].dbTable, itiranId, owner))).length
+    return { waiting, sending: left.length > waiting }
+}
+
+/** まだ送れていない点検票を、どうすれば送れるか。wait … 電波の届く所で自動で送る／choose … 残すほうを選ぶ／open … 開くと送る（版の記録が無い、前の版の控え） */
+export type UnsentForm = { id: ItiranInputStepId; how: "wait" | "choose" | "open" }
+export const howToSend = (here: ReadonlyMap<ItiranInputStepId, FormHere>, unsent: readonly ItiranInputStepId[]): UnsentForm[] =>
+    unsent.map((id) => ({ id, how: here.get(id)?.clash ? "choose" : here.get(id)?.kept ? "wait" : "open" }))
+
+export type NextStep = { href: string; label: string; complete: boolean } | { send: number; complete: false }
+
+/**
+ * 次に押す大きいボタン。★送るだけのものより、まだ書いていない・確かめていないものを先に。
+ *   端末にだけあるものも、「確かめました」がまだなら先に開いてもらう（「ぜんぶ書けました」と出すと、確かめないまま現場を出てしまう）
+ * ★書き終えて、送るのを待つだけになったら、点検票は開かせない（開いても何も終わらず、点検票をぐるぐる回る）
+ */
+export function nextStep(steps: readonly FormStatus[], unsent: readonly UnsentForm[], links: { form: (id: ItiranInputStepId) => string; output: string }): NextStep {
+    const next = steps.find((s) => !s.ready || (s.defaulted && !s.clash) || (s.unconfirmed && !s.unsent))
     if (next) return { href: next.href, label: `次の様式を${next.ready ? "確認" : "入力"}: ${next.title}`, complete: false }
-    if (unsent[0]) return { href: links.form(unsent[0]), label: `まだ送れていない点検票を開く: ${getItiranInputPageTitle(unsent[0])}`, complete: false }
+    const byHand = unsent.find((f) => f.how !== "wait")
+    if (byHand) return { href: links.form(byHand.id), label: `${byHand.how === "choose" ? "残すほうを選ぶ" : "まだ送れていない点検票を開く"}: ${getItiranInputPageTitle(byHand.id)}`, complete: false }
+    if (unsent.length > 0) return { send: unsent.length, complete: false }
     return { href: links.output, label: "結果出力へ", complete: true }
 }

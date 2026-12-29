@@ -89,7 +89,7 @@ const FORM_WIRES = [
 /** 案内を短くした様式だけに要る配線（★箱を置き忘れると「確かめました」がどこにも無くなる） */
 const BRIEF = /\n                brief\n/
 const BRIEF_WIRES = [
-    ["「確かめました」の箱を置く", /\n            <BekkiConfirmBox\n                state=\{confirmation\}\n[^<]*\n                onConfirm=\{markConfirmed\}\n                onUndo=\{markUnconfirmed\}\n/],
+    ["「確かめました」の箱を置く", /\n            <BekkiConfirmBox\n                state=\{confirmation\}\n[^<]*\n                onConfirm=\{\(\) => \{ markConfirmed\(\); saveConfirmed\(\) \}\}\n                onUndo=\{markUnconfirmed\}\n/],
     ["押した点検の ID を入れ、初期値の印を下ろす", /const markConfirmed = \(\) => \{ setJudgmentsDefaulted\(false\); setConfirmedFor\(itiranId\) \}/],
     ["取り消すと初期値の印に戻す", /const markUnconfirmed = \(\) => \{ setJudgmentsDefaulted\(true\); setConfirmedFor\(null\) \}/],
     ["押した点検の ID を保存する", /\n        judgments_confirmed_for: confirmedFor,\n/],
@@ -166,6 +166,7 @@ if (SELF_TEST) {
         ["消火器が印を保存しない", SHOKAKI, "        judgments_defaulted: judgmentsDefaulted,\n", "", `${SHOKAKI}: 印を保存する が無い`],
         ["共通ベースが確かめを受けない", "base", "                onDefaultedChange={setJudgmentsDefaulted}\n", "", "共通ベース: 確かめを受ける が無い"],
         ["共通ベースに、確かめの箱が無い", "base", "            <BekkiConfirmBox\n", "            <Gone\n", "共通ベース: 案内を短くしたのに、「確かめました」の箱を置く"],
+        ["共通ベースが、「確かめました」を押しても保存しない", "base", "markConfirmed(); saveConfirmed()", "markConfirmed()", "共通ベース: 案内を短くしたのに、「確かめました」の箱を置く"],
         ["共通ベースが、空欄に戻しても確かめ済みのまま", "base", `value === "" && confirmation === "done"`, "false", "共通ベース: 案内を短くしたのに、空欄に戻したら"],
         ["共通ベースが、総合点検もすることにしても確かめ済みのまま", "base", "        unconfirmIf(sogo === null ? goodLeft > 0 : !isKikiOnlyInspection(next))\n", "        unconfirmIf(goodLeft > 0)\n", "共通ベース: 点検種別を変えたとき"],
         ["共通ベースが、機器点検に変えて総合点検の「良」が残っても確かめ済みのまま", "base", "sogo === null ? goodLeft > 0 : !isKikiOnlyInspection(next)", "sogo !== null && !isKikiOnlyInspection(next)", "共通ベース: 点検種別を変えたとき"],

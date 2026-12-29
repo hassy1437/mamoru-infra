@@ -117,8 +117,8 @@ export function ItiranFormNavBottom({ soukatsuId, itiranId, currentStepId, equip
                 {forwardLabel}
                 <ArrowRight className="w-4 h-4" />
             </Link>
-            {/* 帯に「確かめました」の知らせが出ると、帯が高くなる分 */}
-            {brief && <div aria-hidden="true" className="h-10 md:hidden" />}
+            {/* 帯が高くなる分（失敗のわけが出たときなど）。上の pb-24 と合わせて、帯の高さ＋1rem より小さくしない */}
+            {brief && <div aria-hidden="true" className="h-[max(2.5rem,calc(var(--mamoru-bottom-bar,0px)-5.5rem))] shrink-0 md:hidden" />}
         </nav>
     )
 }

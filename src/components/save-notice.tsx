@@ -3,6 +3,7 @@
 import { useEffect } from "react"
 import Link from "next/link"
 import { ArrowRight, CircleCheck, Smartphone, X } from "lucide-react"
+import type { NextForm } from "@/hooks/use-next-form"
 
 export type SaveNoticeInfo = {
     /** 押した時刻（続けて押したときも、出し直す） */
@@ -31,8 +32,8 @@ export function SaveNotice({
     unconfirmed: boolean
     /** 確かめ済みのときの一言。確かめたあとに直した人が「もう一度押すのか」と迷う（2026-12-26 の模擬の人の試し） */
     confirmed?: string | null
-    /** 次の点検票（無ければ結果出力） */
-    next: { href: string; label: string }
+    /** 次の点検票（無ければ結果出力）。端末にだけ残せたときの行き先は src/hooks/use-next-form.ts */
+    next: NextForm
     onGo: () => void
     onClose: () => void
 }) {
@@ -65,7 +66,7 @@ export function SaveNotice({
                         </button>
                     </div>
                     {info.where === "device" && (
-                        <p className="mt-1 text-base font-medium">この画面を閉じても消えません。<span className="inline-block">開いておくと、電波が戻ったときに</span><span className="inline-block">送ります。</span></p>
+                        <p className="mt-1 text-base font-medium">この画面を閉じても消えません。<span className="inline-block">電波の届く所で、</span><span className="inline-block">このアプリを開くと</span><span className="inline-block">送ります。</span></p>
                     )}
                     {confirmed && <p className="mt-1 text-base font-medium">{confirmed}</p>}
                     {unconfirmed && (
@@ -77,9 +78,10 @@ export function SaveNotice({
                             </button>
                         </div>
                     )}
-                    {!unconfirmed && info.where === "server" && (
-                        <Link href={next.href} className="mt-3 flex min-h-14 w-full items-center justify-between gap-2 rounded-lg bg-cta-600 px-4 py-2 text-lg font-bold leading-snug text-white hover:bg-cta-700">
-                            <span>{next.label}</span>
+                    {!unconfirmed && next.note && <p className="mt-3 border-t border-white/30 pt-3 text-base font-semibold">{next.note.split(/(?<=、)/).map((part) => <span key={part} className="inline-block">{part}</span>)}</p>}
+                    {!unconfirmed && next.go && (
+                        <Link href={next.go.href} className="mt-3 flex min-h-14 w-full items-center justify-between gap-2 rounded-lg bg-cta-600 px-4 py-2 text-lg font-bold leading-snug text-white hover:bg-cta-700">
+                            <span>{next.go.label}</span>
                             <ArrowRight className="h-5 w-5 shrink-0" aria-hidden="true" />
                         </Link>
                     )}

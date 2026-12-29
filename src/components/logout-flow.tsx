@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useId, useState } from "react"
+import { useCallback, useEffect, useId, useState } from "react"
 import { createPortal } from "react-dom"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -18,6 +18,7 @@ import {
 } from "@/lib/device-copies"
 import { endSession, leaveSignedOut } from "@/lib/end-session"
 import { stopPreparing } from "@/lib/offline-ready"
+import { holdSending, sendingEnded } from "@/lib/send-drafts"
 import { createClient } from "@/lib/supabase/client"
 
 /**
@@ -39,6 +40,9 @@ export function useLogoutFlow(after = "/login") {
     const [busy, setBusy] = useState(false)
     const [leftovers, setLeftovers] = useState<Leftovers | null>(null)
     const [compared, setCompared] = useState(true)
+    // ★始めてから、終わる・やめる・失敗するまで、まだ送れていない分を送らない（「消す」と選んでいる間に送ってしまう）
+    const leaving = busy || leftovers !== null
+    useEffect(() => (leaving ? holdSending() : undefined), [leaving])
 
     const finish = useCallback(async () => {
         // ★取っている途中の画面が、ログアウトのあとに届かないようにする
@@ -62,6 +66,8 @@ export function useLogoutFlow(after = "/login") {
 
     const start = useCallback(async () => {
         setBusy(true)
+        // 送っている途中の 1 枚は、終わってから数える
+        await doneWithin(sendingEnded().then(() => true), CHECK_SERVER_MS)
         const client = createClient()
         // サーバーに同じ中身が入っている控えは、聞かずに片付ける
         const reachable = navigator.onLine && await doneWithin(reconcileDrafts(client, ownerId), CHECK_SERVER_MS)

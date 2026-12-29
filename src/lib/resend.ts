@@ -13,25 +13,25 @@ const TELL_AFTER = 3
 type Resend = {
     /** 送り直すものがあるか */
     waiting: () => boolean
-    /** 送り直す。quiet … 失敗しても画面に出さない。サーバーに断られたら false */
-    resend: (quiet: boolean) => Promise<unknown>
+    /** 送り直す。quiet … 失敗しても画面に出さない／back … 電波が戻った・画面に戻った（false … 間をおいて試す）。サーバーに断られたら false */
+    resend: (quiet: boolean, back: boolean) => Promise<unknown>
 }
 
 /** @returns やめる */
 export function keepResending({ waiting, resend }: Resend): () => void {
     let refused = 0
     let again: ReturnType<typeof setTimeout> | undefined
-    const attempt = async () => {
+    const attempt = async (back: boolean) => {
         if (document.visibilityState !== "visible" || !navigator.onLine || !waiting()) return
-        const result = await resend(refused + 1 !== TELL_AFTER)
+        const result = await resend(refused + 1 !== TELL_AFTER, back)
         refused = result === false ? refused + 1 : 0
     }
     const onBack = () => {
-        void attempt()
+        void attempt(true)
         clearTimeout(again)
-        again = setTimeout(attempt, AGAIN_MS)
+        again = setTimeout(attempt, AGAIN_MS, true)
     }
-    const every = setInterval(attempt, EVERY_MS)
+    const every = setInterval(attempt, EVERY_MS, false)
     window.addEventListener("online", onBack)
     document.addEventListener("visibilitychange", onBack)
     return () => {

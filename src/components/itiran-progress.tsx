@@ -1,48 +1,32 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useMemo, type ReactNode } from "react"
 import { ArrowRight, CheckCircle2, Circle, CircleDot, FileDown } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import OfflineReadyLine, { useOfflineReady } from "@/components/offline-ready-line"
-import UnsentForms from "@/components/unsent-forms"
-import { reconcileDrafts } from "@/lib/device-copies"
-import { formsHere, isDone, nextStep, overlayStatus, unsentForms, type FormHere } from "@/lib/form-status"
+import UnsentForms, { SendWaiting } from "@/components/unsent-forms"
+import { useDraftsHere } from "@/hooks/use-drafts-here"
+import { useOnline } from "@/hooks/use-online"
+import { useScreenRefresh } from "@/hooks/use-screen-refresh"
+import { useAfterSending, useSendDrafts, useSending } from "@/hooks/use-send-drafts"
+import type { StoredDraft } from "@/lib/draft-rules"
+import { formsHere, howToSend, isDone, nextStep, overlayStatus, unsentForms, type FormHere } from "@/lib/form-status"
 import type { EquipmentProgress } from "@/lib/inspection-progress"
 import { buildItiranInputHref, type ItiranInputStepId } from "@/lib/itiran-input-flow"
-import { allLastSaved, onFormsChanged } from "@/lib/last-saved"
-import { listDrafts } from "@/lib/local-draft"
+import { allLastSaved } from "@/lib/last-saved"
 import { canWriteOffline, cannotOpenOffline } from "@/lib/offline-ready"
 import { isSending } from "@/lib/send-lane"
-import { createClient } from "@/lib/supabase/client"
 
 type Here = ReadonlyMap<ItiranInputStepId, FormHere>
 const NOTHING: Here = new Map()
+const anyUnsent = (here: Here) => [...here.values()].some((form) => form.unsent)
 
-/** このブラウザで書いた・保存した点検票（一覧を開いたときと、保存が終わるたびに見る） */
+/** このブラウザで書いた・保存した点検票 */
 function useFormsHere(itiranId: string): Here {
     const { ownerId } = useAuth()
-    const [here, setHere] = useState(NOTHING)
-
-    useEffect(() => {
-        let left = false
-        const look = async () => {
-            const drafts = await listDrafts().catch(() => [])
-            const found = formsHere(drafts, allLastSaved(), ownerId, itiranId, isSending)
-            if (!left) setHere(found)
-            return found
-        }
-        const stop = onFormsChanged(look)
-        void look().then(async (found) => {
-            // ★サーバーには届いていて、返事だけ来なかったものを「まだ送れていません」と出し続けない
-            if (left || !navigator.onLine || ![...found.values()].some((f) => f.unsent)) return
-            await reconcileDrafts(createClient(), ownerId).catch(() => {})
-            await look()
-        })
-        return () => { left = true; stop() }
-    }, [ownerId, itiranId])
-
-    return here
+    const read = useCallback((drafts: readonly StoredDraft[]): Here => formsHere(drafts, allLastSaved(), ownerId, itiranId, isSending), [ownerId, itiranId])
+    return useDraftsHere(read, anyUnsent, NOTHING)
 }
 
 const WIDTH = "mx-auto max-w-[210mm]"
@@ -65,22 +49,30 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
 }) {
     const here = useFormsHere(itiranId)
     const offlineReady = useOfflineReady(steps)
-    const { shown, unsent, next, clashed } = useMemo(() => {
+    const online = useOnline()
+    const send = useSendDrafts()
+    const sending = useSending() === "shown"
+    useAfterSending(useScreenRefresh().refreshUnlessLeaving)
+    const { shown, unsent, next } = useMemo(() => {
         const shown = steps.map((step) => overlayStatus(step, here.get(step.stepId), clonedAt))
-        const unsent = unsentForms(here, steps)
+        const unsent = howToSend(here, unsentForms(here, steps))
         const next = nextStep(shown, unsent, {
             form: (id) => buildItiranInputHref(id, soukatsuId, itiranId),
             output: `/inspection/${soukatsuId}/itiran/${itiranId}/output`,
         })
-        return { shown, unsent, next, clashed: new Set(unsent.filter((id) => here.get(id)?.clash)) }
+        return { shown, unsent, next }
     }, [steps, here, clonedAt, soukatsuId, itiranId])
 
     const total = shown.length
     const done = shown.filter(isDone).length
-    const unconfirmed = shown.filter((s) => s.unconfirmed).length
+    // ★圏外で書き終えたものは、送れば確認済みになる。「未確認」と数えると、「ぜんぶ書けました」と食い違う
+    const unconfirmed = shown.filter((s) => s.unconfirmed && !s.unsent).length
+    const confirmsOnSend = shown.some((s) => s.unconfirmed && s.unsent)
 
     // ★主CTA（大・1つだけ）。上といちばん下で同じもの
-    const cta = (
+    const cta = "send" in next ? (
+        <SendWaiting count={next.send} online={online} sending={sending} onSend={() => void send("asked")} />
+    ) : (
         <Link
             href={next.href}
             className={`flex items-center justify-center gap-2 w-full px-6 py-4 rounded-xl text-white font-bold text-base shadow-sm transition-colors ${
@@ -102,6 +94,7 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
                     <p className="text-sm text-amber-700 mt-1">
                         {unconfirmed > 0
                             ? `各様式を開いて内容を確認・更新してください（未確認 ${unconfirmed} 件）。全て確認すると納品できます。`
+                            : confirmsOnSend ? "書き終えた分は、送ると確認済みになります。"
                             : "全ての様式を確認しました。結果出力から最終確認のうえ納品できます。"}
                     </p>
                 </div>
@@ -110,7 +103,7 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
             <div className={`${WIDTH} ${total > 0 ? "mb-4" : "mb-6"}`}>
                 {cta}
                 {/* ★押す大きいボタンのすぐ下に置く（地下へ降りる前に、目に入るように） */}
-                {total > 0 && <OfflineReadyLine className="mt-3" readiness={offlineReady} />}
+                {total > 0 && !("send" in next) && <OfflineReadyLine className="mt-3" readiness={offlineReady} />}
                 {!next.complete && (
                     <div className={`${total > 0 ? "mt-1" : "mt-2"} text-center`}>
                         <Link href={`/inspection/${soukatsuId}/itiran/${itiranId}/output`} className="inline-flex min-h-11 items-center text-sm text-slate-500 hover:text-slate-700 hover:underline">
@@ -121,7 +114,7 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
             </div>
 
             {/* 圏外で書いて、まだ送れていない点検票（★あとから出るので、押す大きいボタンより下に置く） */}
-            <UnsentForms forms={unsent} clashed={clashed} soukatsuId={soukatsuId} itiranId={itiranId} />
+            <UnsentForms forms={unsent} sending={sending} told={"send" in next} soukatsuId={soukatsuId} itiranId={itiranId} />
 
             {/* 設備入力の進捗ダッシュボード */}
             {total > 0 && (
@@ -165,8 +158,9 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
                                     <span className={`text-sm grow basis-24 ${step.ready ? "text-slate-700" : "text-slate-500"}`}>
                                         {step.title}
                                     </span>
+                                    {/* ★本人がすることを、送るのを待つだけのことより先に（送れていないことは、上の枠にも名前で出ている） */}
                                     {step.unsent ? (
-                                        <span className={CHIP}>{step.clash ? "残すほうを選ぶ" : "まだ送れていません"}</span>
+                                        <span className={CHIP}>{step.clash ? "残すほうを選ぶ" : step.defaulted ? "初期値のまま" : "まだ送れていません"}</span>
                                     ) : cannotOpenOffline(offlineReady, step.href) ? (
                                         <span className={CHIP}>圏外では開けません</span>
                                     ) : step.unconfirmed ? (
@@ -189,7 +183,8 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
             {children}
 
             {/* ★いちばん下にも主の CTA（録音 102。上にしか無く、スマホでは一覧を見たあと上へ戻っていた） */}
-            <div className={`${WIDTH} mt-6`}>{cta}</div>
+            {/* 圏外の知らせは、上の 1 か所だけ（押すものではないので、繰り返さない） */}
+            {(!("send" in next) || online || sending) && <div className={`${WIDTH} mt-6`}>{cta}</div>}
         </>
     )
 }

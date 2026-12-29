@@ -104,8 +104,9 @@ function wiring(files) {
     has(F.css, /\.nav-progress \{\s*animation: nav-progress-in 0\.15s ease-out 0\.15s both;/, "すぐ切り替わるときにちらつく（0.15 秒待ってから出す）")
     // 2. 下にもボタン
     // ★2026-12-27: 主の CTA は itiran-progress.tsx（上と下で同じもの）。その下の PDF は page.tsx
-    has(F.hubList, /\{children\}\s*\{\/\* ★いちばん下にも主の CTA[^\n]*\*\/\}\s*<div className=\{`\$\{WIDTH\} mt-6`\}>\{cta\}<\/div>\s*<\/>/, "別記ハブのいちばん下に主の CTA が無い")
-    has(F.hubList, /const cta = \(\s*<Link\s+href=\{next\.href\}/, "別記ハブの主の CTA が、次にすることへ行かない")
+    // ★2026-12-28: 「まだ送れていない N 枚を送る」のときだけ、圏外では下に出さない（押すものが無く、上と同じ知らせを繰り返すだけのため）
+    has(F.hubList, /\{children\}\s*\{\/\* ★いちばん下にも主の CTA[^\n]*\*\/\}\s*\{\/\*[^\n]*\*\/\}\s*\{\(!\("send" in next\) \|\| online \|\| sending\) && <div className=\{`\$\{WIDTH\} mt-6`\}>\{cta\}<\/div>\}\s*<\/>/, "別記ハブのいちばん下に主の CTA が無い")
+    has(F.hubList, /const cta = "send" in next \? \(\s*<SendWaiting [^\n]*onSend=\{\(\) => void send\("asked"\)\} \/>\s*\) : \(\s*<Link\s+href=\{next\.href\}/, "別記ハブの主の CTA が、次にすることへ行かない")
     has(F.hub, /<\/ItiranProgress>[\s\S]*?<ItiranPdfButton data=/, "別記ハブのいちばん下に点検者一覧の PDF が無い")
     has(F.soukatsu, /下にも PDF と「次へ」[\s\S]*?<SoukatsuPdfButton[\s\S]*?href=\{nextItiranHref\}/, "総括表の画面の下に PDF と「次へ」が無い")
     // 3. 点検者
@@ -148,6 +149,8 @@ if (SELF_TEST) {
         ["読み込み中を外す", mut(F.layout, "<NavigationProgress />", "{null}"), "読み込み中"],
         ["画面が変わっても消さない", mut(F.nav, "setPendingFrom(null)\n    }", "\n    }"), "消えない"],
         ["別記ハブの下の CTA を外す", mut(F.hubList, "<div className={`${WIDTH} mt-6`}>{cta}</div>", ""), "いちばん下に主の CTA"],
+        ["別記ハブの下の「送る」を、電波があっても外す", mut(F.hubList, '(!("send" in next) || online || sending)', '!("send" in next)'), "いちばん下に主の CTA"],
+        ["別記ハブの「送る」を押しても送らない", mut(F.hubList, 'onSend={() => void send("asked")}', "onSend={() => {}}"), "次にすることへ行かない"],
         ["別記ハブの主の CTA の行き先を外す", mut(F.hubList, "href={next.href}", 'href="/tool"'), "次にすることへ行かない"],
         ["別記ハブの下の PDF を外す", mut(F.hub, /(<\/ItiranProgress>[\s\S]*?)<ItiranPdfButton/, "$1<ItiranPdfButtonX"), "点検者一覧の PDF"],
         ["消火器の知らせを外す", mut(FORMS[1], "<InspectorSyncNotice\n", "<InspectorSyncNoticeX\n"), "知らせが無い"],

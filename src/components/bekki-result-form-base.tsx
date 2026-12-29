@@ -4,6 +4,7 @@ import { isBekkiHeadingLabel } from "@/lib/bekki-heading-row"
 import { BekkiHeadingCard, BekkiHeadingTableRow } from "@/components/bekki-heading-row"
 import { bekkiPeriodDefault } from "@/lib/bekki-period"
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { BEKKI_ROW_NOTES } from "@/lib/bekki-row-notes"
 import { WRAP_CLS, bindLabelBreaks } from "@/components/row-label"
 import { RowNote } from "@/components/row-note"
@@ -17,6 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { AlertTriangle, CheckCheck, ChevronDown, Eye, FileDown, Loader2, Save, WifiOff } from "lucide-react"
 import { useFormDraft } from "@/hooks/use-form-draft"
 import { useFormSaving } from "@/hooks/use-form-saving"
+import { useNextForm } from "@/hooks/use-next-form"
 import { toDateInputValue, formatJstTime } from "@/lib/date-utils"
 import { BEKKI_KIKI_ONLY_INSPECTION_TYPE, bekkiInspectionTypeDefault } from "@/lib/bekki-inspection-type"
 import {
@@ -427,9 +429,10 @@ export default function BekkiResultFormBase({
     const draft = useFormDraft({ dbTable, itiranId, soukatsuId, propertyId, payload, savedPayload, savedUpdatedAt })
     const { findNewer } = draft
     const {
-        persistDraft, handleSave, saving, error, setError, saveMessage, setSaveMessage, saveNotice, closeSaveNotice, unsent, showRestored,
+        persistDraft, handleSave, saveConfirmed, saving, confirming, error, setError, saveMessage, setSaveMessage, saveNotice, closeSaveNotice, notSent, showRestored,
         choice, chooseReminder, handleKeepMine, handleTakeTheirs, chooseLater,
     } = useFormSaving({ draft, savedUpdatedAt, fill, onPressed: () => setRemind(true) })
+    const nextForm = useNextForm(next, `/inspection/${soukatsuId}/itiran/${itiranId}`, notSent, saveNotice?.at)
 
     const generatePdfBlob = useCallback(async () => {
         const { blob } = await fetchPdf(apiPath, payload)
@@ -533,8 +536,11 @@ export default function BekkiResultFormBase({
             if (cancelled) return
             try {
                 if (!found) return
-                fill(found.payload)
-                showRestored(found)
+                // ★ここで描き終える。あとに回すと、その前に鳴った時計や「戻る」が、戻す前の中身で控えを上書きする
+                flushSync(() => {
+                    fill(found.payload)
+                    showRestored(found)
+                })
             } finally {
                 if (!cancelled) setRestored(true)
             }
@@ -1183,7 +1189,7 @@ export default function BekkiResultFormBase({
             <BekkiConfirmBox
                 state={confirmation}
                 counts={countJudgments(judgmentSections, form, shownInspectionType)}
-                onConfirm={markConfirmed}
+                onConfirm={() => { markConfirmed(); saveConfirmed() }}
                 onUndo={markUnconfirmed}
                 onFillBlanks={() => fillBlanksWithGood({ form, inspectionType: shownInspectionType, sections: judgmentSections, onApply: applyGoodToBlanks })}
                 badRows={badRows}
@@ -1235,7 +1241,7 @@ export default function BekkiResultFormBase({
                 </Button>
                 {saveMessage && (
                     <span className="text-sm text-slate-500 flex items-center gap-1">
-                        {unsent && <WifiOff className="w-3.5 h-3.5 text-amber-500" />}
+                        {notSent && <WifiOff className="w-3.5 h-3.5 text-amber-500" />}
                         {saveMessage}
                     </span>
                 )}
@@ -1244,9 +1250,9 @@ export default function BekkiResultFormBase({
             {error && <p className="text-sm text-red-600">{error}</p>}
 
             <NewerSaveDialog choice={choice} mine={payload} badRowsOf={badRowsOf} onKeepMine={handleKeepMine} onTakeTheirs={handleTakeTheirs} onLater={chooseLater} />
-            <SaveNotice info={saveNotice} unconfirmed={confirmation === "todo"} confirmed={confirmation === "done" ? `確かめ済みです（否 ${badRows.length} 行）` : null} next={next} onGo={goToConfirm} onClose={closeSaveNotice} />
+            <SaveNotice info={saveNotice} unconfirmed={confirmation === "todo"} confirmed={confirmation === "done" ? `確かめ済みです（否 ${badRows.length} 行）` : null} next={nextForm} onGo={goToConfirm} onClose={closeSaveNotice} />
             {/* スマホの画面下の帯（保存・プレビュー・行をさがす・保存の状態・確かめ忘れ） */}
-            <FormActionBar onSave={handleSave} onPreview={handlePreview} busy={busy} saving={saving} previewing={loadingPreview} message={saveMessage} finder={finder} reminder={chooseReminder ?? (remind && confirmation === "todo" ? { text: "「確かめました」がまだです", onPress: goToConfirm } : null)} goal={!remind && confirmation === "todo" ? { text: "最後の確かめへ", onPress: goToConfirm } : null} next={remind && confirmation !== "todo" && !unsent ? { href: next.href, text: "次へ進む" } : null} error={error} />
+            <FormActionBar onSave={handleSave} onPreview={handlePreview} busy={busy} saving={saving} previewing={loadingPreview} message={saveMessage} finder={finder} reminder={chooseReminder ?? (remind && confirmation === "todo" ? { text: "「確かめました」がまだです", onPress: goToConfirm } : null)} goal={!remind && confirmation === "todo" ? { text: "最後の確かめへ", onPress: goToConfirm } : null} next={remind && confirmation !== "todo" && !confirming ? nextForm.go : null} error={error} />
         </div>
     )
 }

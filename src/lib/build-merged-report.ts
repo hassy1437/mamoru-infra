@@ -1,8 +1,10 @@
 import { mergePdfBuffers } from "@/lib/merge-pdf-buffers"
 import { fetchPdf } from "@/lib/pdf-client"
-import { PdfRequestError } from "@/lib/pdf-request-error"
+import { watchSilence } from "@/lib/cut-off"
+import { PdfRequestError, type PdfFailureKind } from "@/lib/pdf-request-error"
 import { PDF_MERGE_CONFIG } from "@/lib/pdf-merge-config"
 import type { ItiranInputStepId } from "@/lib/itiran-input-flow"
+import { formName } from "@/lib/report-version"
 
 /**
  * 報告書PDFのマージ処理（各様式のサーバ生成→ブラウザ結合）を共有化する。
@@ -92,9 +94,12 @@ export type BelowMinWarningDetail = {
     items: { label: string; size: number; text: string }[]
 }
 
+/** 作れなかった PDF。★わけも運ぶ（電波なら場所を変えれば直る・アプリの不具合なら押し直しても直らない） */
+export type PdfFailed = { label: string; name: string; why: PdfFailureKind }
+
 export type BuildResult = {
     blob: Blob
-    failedLabels: string[]
+    failures: PdfFailed[]
     /**
      * ★成功レスポンスにも運ぶべき情報がある。⑧で 422 の本文を捨てていたのと同じ轍。
      *   サーバが警告を返してもここで落とすと UI に届かない。
@@ -122,16 +127,26 @@ export type BuildResult = {
 /** 全PDF生成に失敗したときに投げるエラーの識別子。 */
 export const ALL_PDF_FAILED = "ALL_PDF_FAILED"
 
+export class AllPdfFailed extends Error {
+    constructor(readonly failures: PdfFailed[], readonly fitFailures: FitFailureDetail[]) {
+        super(ALL_PDF_FAILED)
+        this.name = "AllPdfFailed"
+    }
+}
+
 /**
  * 各様式PDFをサーバから取得し、pdf-lib でブラウザ内結合して 1つの Blob を返す。
- * - 一部様式が失敗しても、成功分だけ結合して返す（failedLabels に失敗ラベル）。
- * - 全滅時は Error(ALL_PDF_FAILED) を投げる。
+ * - 一部様式が失敗しても、成功分だけ結合して返す（failures に作れなかったもの）。
+ * - 全滅時は AllPdfFailed（message は ALL_PDF_FAILED）を投げる。
+ * silenceMs … 納品のときだけ渡す。どの PDF からも、これだけの間なにも届かなければ、残りを切り上げる
  */
 export async function buildMergedReport(
     input: ReportInputs,
     onProgress?: (done: number, total: number) => void,
+    silenceMs?: number,
 ): Promise<BuildResult> {
     const tasks = buildTasks(input)
+    const watch = silenceMs ? watchSilence(silenceMs) : undefined
     let done = 0
     onProgress?.(0, tasks.length)
 
@@ -140,15 +155,17 @@ export async function buildMergedReport(
             // ★PDF のルートは src/lib/pdf-client.ts の fetchPdf からだけ呼ぶ（失敗の分類と警告の読み取りも共通）
             let result: Awaited<ReturnType<typeof fetchPdf>>
             try {
-                result = await fetchPdf(task.route, task.body)
+                result = await fetchPdf(task.route, task.body, watch)
             } catch (e) {
                 // 422 は「枠に収まらない項目がある」= 業者が直せる。本文（どの項目が何文字超過か）を捨てずに運ぶ
                 const detail: FitFailureDetail | null =
                     e instanceof PdfRequestError && e.failure.kind === "fit" && e.failure.items.length > 0
                         ? { label: task.label, items: e.failure.items }
                         : null
-                const err = new Error(`${task.label}: ${e instanceof PdfRequestError ? e.failure.status : "network"}`) as Error & { detail?: FitFailureDetail | null }
+                const err = new Error(`${task.label}: ${e instanceof PdfRequestError ? e.failure.status : "network"}`) as Error & { detail?: FitFailureDetail | null; why?: PdfFailureKind }
                 err.detail = detail
+                // ★番号つきの返事が来ていれば、電波のせいではない（400 などを「電波の届く所で」と案内すると、押し直すだけになる）
+                err.why = !(e instanceof PdfRequestError) ? "network" : e.failure.kind === "network" ? "server" : e.failure.kind
                 throw err
             }
             // ⑨ 縮小警告はヘッダで運ばれる（PDF本体は正常）。読めなければ警告なし（fetchPdf が null を返す）
@@ -165,9 +182,10 @@ export async function buildMergedReport(
             return { index, buf, warning, choiceWarning, belowMinWarning }
         }),
     )
+    watch?.stop()
 
     const pdfBuffers: (ArrayBuffer | null)[] = tasks.map(() => null)
-    const failedLabels: string[] = []
+    const failures: PdfFailed[] = []
     const fitFailures: FitFailureDetail[] = []
     const shrinkWarnings: ShrinkWarningDetail[] = []
     const choiceWarnings: ChoiceWarningDetail[] = []
@@ -179,21 +197,22 @@ export async function buildMergedReport(
             if (result.value.choiceWarning) choiceWarnings.push(result.value.choiceWarning)
             if (result.value.belowMinWarning) belowMinWarnings.push(result.value.belowMinWarning)
         } else {
-            failedLabels.push(tasks[i]?.label ?? "unknown")
-            const detail = (result.reason as { detail?: FitFailureDetail | null } | undefined)?.detail
+            const label = tasks[i].label
+            const { detail, why } = (result.reason ?? {}) as { detail?: FitFailureDetail | null; why?: PdfFailureKind }
+            failures.push({ label, name: label in PDF_MERGE_CONFIG ? formName(label as ItiranInputStepId) : label, why: why ?? "network" })
             if (detail) fitFailures.push(detail)
         }
     })
 
     const successBuffers = pdfBuffers.filter((b): b is ArrayBuffer => b !== null)
     if (successBuffers.length === 0) {
-        throw new Error(ALL_PDF_FAILED)
+        throw new AllPdfFailed(failures, fitFailures)
     }
 
     // ★結合は merge-pdf-buffers.ts に寄せた（同じフォントが様式の数だけ入って 50MB を超えていた・#27）
     const { bytes: mergedBytes } = await mergePdfBuffers(successBuffers)
     const blob = new Blob([new Uint8Array(mergedBytes)], { type: "application/pdf" })
-    return { blob, failedLabels, fitFailures, shrinkWarnings, choiceWarnings, belowMinWarnings }
+    return { blob, failures, fitFailures, shrinkWarnings, choiceWarnings, belowMinWarnings }
 }
 
 /** Blob を端末にダウンロードさせる。納品時は upload と同一の Blob をここに渡す。 */

@@ -11,7 +11,11 @@ import {
     triggerDownload,
     type ReportInputs,
 } from "@/lib/build-merged-report"
+import { ReportChanged, ReportProblem } from "@/components/report-notice"
 import { PDF_GATE_MESSAGE } from "@/lib/finalization"
+import { fetchReportVersion, type Why } from "@/lib/report-check"
+import { changedNames, type ReportVersion } from "@/lib/report-version"
+import { AGAIN } from "@/lib/report-words"
 
 interface CombinedPdfButtonProps {
     soukatsuData: Record<string, unknown>
@@ -20,6 +24,10 @@ interface CombinedPdfButtonProps {
     applicableStepIds: string[]
     buildingName?: string
     equipmentTypes?: string[]
+    soukatsuId: string
+    itiranId: string
+    /** この画面の中身の版。★出力の前に、いまの版と比べる（src/lib/report-version.ts） */
+    version: ReportVersion
     /** ★既定 true（通す）。呼び出し側を触り忘れても本番は止まらない＝fail-open。 */
     canDownload?: boolean
     /** 確定前に押したときの案内（解約日を迎えた業者には「確定してから」と言わない・pdfGateMessage） */
@@ -38,6 +46,9 @@ export default function CombinedPdfButton({
     applicableStepIds,
     buildingName,
     equipmentTypes,
+    soukatsuId,
+    itiranId,
+    version,
     canDownload = true,
     gateMessage = PDF_GATE_MESSAGE,
     gateNoteId,
@@ -45,6 +56,15 @@ export default function CombinedPdfButton({
     const [loading, setLoading] = useState(false)
     const [progress, setProgress] = useState({ done: 0, total: 0 })
     const [gateMsg, setGateMsg] = useState<string | null>(null)
+    const [why, setWhy] = useState<Why | null>(null)
+    const [changed, setChanged] = useState<string[]>([])
+    // ★画面が新しくなったら、前の中身についての知らせをやめる
+    const versionKey = JSON.stringify(version)
+    const [seenKey, setSeenKey] = useState(versionKey)
+    if (seenKey !== versionKey) {
+        setSeenKey(versionKey)
+        setChanged([])
+    }
 
     const input: ReportInputs = {
         soukatsuData,
@@ -63,9 +83,17 @@ export default function CombinedPdfButton({
         }
         setLoading(true)
         setProgress({ done: 0, total: 0 })
+        setWhy(null)
+        setChanged([])
 
         try {
-            const { blob, failedLabels, fitFailures, shrinkWarnings, choiceWarnings, belowMinWarnings } = await buildMergedReport(
+            // ★画面を開いたあとに直されていたら、直す前の中身で出してしまう（2026-12-29）
+            const now = await fetchReportVersion(soukatsuId, itiranId)
+            if (typeof now === "string") return setWhy(now)
+            const names = changedNames(version, now)
+            if (names.length > 0) return setChanged(names)
+
+            const { blob, failures, fitFailures, shrinkWarnings, choiceWarnings, belowMinWarnings } = await buildMergedReport(
                 input,
                 (done, total) => setProgress({ done, total }),
             )
@@ -116,7 +144,8 @@ export default function CombinedPdfButton({
                     ].join("\n"),
                 )
             }
-            if (failedLabels.length > 0) {
+            if (failures.length > 0) {
+                const failedLabels = failures.map((f) => f.label)
                 alert(
                     [
                     // ★枠に収まらない項目は「どの様式のどの項目が何字超過か」まで出す。
@@ -156,13 +185,14 @@ export default function CombinedPdfButton({
         <Button
             onClick={handleDownload}
             disabled={loading || taskCount === 0 || (!canDownload && !!gateNoteId)}
+            aria-busy={loading}
             aria-describedby={!canDownload && gateNoteId ? gateNoteId : undefined}
             className={`${ACTION_BUTTON} ${tone}`}
         >
             {loading ? (
                 <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    PDF結合中... ({progress.done}/{progress.total})
+                    {progress.total > 0 ? `PDF結合中... (${progress.done}/${progress.total})` : "確かめています…"}
                 </>
             ) : (
                 <>
@@ -177,6 +207,12 @@ export default function CombinedPdfButton({
                 {gateMsg}
             </p>
         )}
+        {why && (
+            <div className="mt-3">
+                <ReportProblem title="まだ出力していません。" why={why}>{AGAIN[why]}</ReportProblem>
+            </div>
+        )}
+        {changed.length > 0 && <ReportChanged names={changed} onRefreshed={() => setChanged([])}>まだ出力していません。</ReportChanged>}
         </div>
     )
 }

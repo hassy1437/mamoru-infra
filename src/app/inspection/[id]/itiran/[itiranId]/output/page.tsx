@@ -27,6 +27,7 @@ import { withdrawnAtOf } from "@/lib/match-withdrawn"
 import { checkReportReadiness, readinessBoxTitle } from "@/lib/report-readiness"
 import { formatJstDateTime } from "@/lib/date-utils"
 import { loadBekkiForms } from "@/lib/bekki-payloads"
+import { reportVersion } from "@/lib/report-version"
 import OutputFreshness from "@/components/output-freshness"
 import ReportReadinessBox from "@/components/report-readiness-box"
 
@@ -38,17 +39,18 @@ export default async function OutputPage({
     const supabase = await createClient()
     const { id, itiranId } = await params
 
-    // ★PDFゲート。確定の仕組みが使えないとき（未適用・判定失敗）は素通りさせる
-    //   ＝ canDownloadPdf が fail-open。ここで止めると本番のPDF出力が止まる。
-    const finalization = await loadFinalizationState(supabase, id)
-    const finalizedNotice = finalizedNoticeText(finalization, formatJstDateTime)
-
     const { data: soukatsu } = await supabase
         .from("inspection_soukatsu")
         .select("*")
         .eq("id", id)
         .single()
     if (!soukatsu) return notFound()
+
+    // ★PDFゲート。確定の仕組みが使えないとき（未適用・判定失敗）は素通りさせる
+    //   ＝ canDownloadPdf が fail-open。ここで止めると本番のPDF出力が止まる。
+    // ★総括表のあとに読む。先に読むと、その間に直された分が、金額にだけ入らない
+    const finalization = await loadFinalizationState(supabase, id)
+    const finalizedNotice = finalizedNoticeText(finalization, formatJstDateTime)
 
     const { data: itiran } = await supabase
         .from("inspection_itiran")
@@ -103,6 +105,16 @@ export default async function OutputPage({
     // 点検票（別記）の保存内容を様式ごとに読む（総括表の確認の画面と同じ読み方・src/lib/bekki-payloads.ts）
     const { payloads: bekkiPayloads, savedAt, unread } = await loadBekkiForms(supabase, itiranId, applicableStepIds)
 
+    // ★PDF・納品・確定を押したときに、この画面の中身が古くなっていないかを見る
+    const version = reportVersion({
+        soukatsu,
+        itiran,
+        property,
+        forms: savedAt,
+        deliveries: deliveryStatus?.deliveries,
+        finalized: finalization.available ? finalization.finalized : null,
+    })
+
     // ★出力前の不備チェック（src/lib/report-readiness.ts・2026-10-19 打合せ #101）。
     //   総括表の必須・点検者1の氏名と資格・別記の「否」の不良内容・未入力の様式・総括表の判定と別記の「否」。★止めない（PDF・納品はそのまま）
     const readiness = checkReportReadiness({ soukatsu, itiran, bekkiPayloads, stepIds: applicableStepIds })
@@ -151,7 +163,7 @@ export default async function OutputPage({
     const sanitizedBekkiPayloads = JSON.parse(JSON.stringify(bekkiPayloads))
 
     return (
-        <div className="min-h-screen bg-canvas p-4 md:p-8">
+        <div data-report-page className="min-h-screen bg-canvas p-4 md:p-8">
             <OutputFreshness itiranId={itiranId} savedAt={savedAt} unread={unread.length > 0} list={`/inspection/${id}/itiran/${itiranId}`} />
             <div className="max-w-3xl mx-auto space-y-6">
                 <Breadcrumb items={[
@@ -291,6 +303,8 @@ export default async function OutputPage({
                                 notContracted={finalization.notContracted}
                                 identityChanged={finalization.identityChanged}
                                 missingRequired={readiness.missing.map((m) => m.label)}
+                                itiranId={itiranId}
+                                version={version}
                             />
                         </div>
                     )}
@@ -324,6 +338,9 @@ export default async function OutputPage({
                             applicableStepIds={applicableStepIds}
                             buildingName={soukatsu.building_name}
                             equipmentTypes={property?.equipment_types as string[] | undefined}
+                            soukatsuId={id}
+                            itiranId={itiranId}
+                            version={version}
                         />
                     </div>
 
@@ -339,7 +356,9 @@ export default async function OutputPage({
                             buildingName={soukatsu.building_name}
                             equipmentTypes={property?.equipment_types as string[] | undefined}
                             matchId={sourceMatchId}
+                            soukatsuId={id}
                             itiranId={itiranId}
+                            version={version}
                             inspectionType={soukatsu.inspection_type as string}
                             inspectionDate={soukatsu.inspection_date as string}
                             status={deliveryStatus}

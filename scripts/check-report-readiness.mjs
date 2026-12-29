@@ -241,7 +241,7 @@ function wiring(src) {
     const preview = at("<SoukatsuPdfPreview"), box = at("<ReportReadinessBox"), button = at("<FinalizeSoukatsuButton")
     if (preview < 0 || box < 0 || button < 0 || !(preview < box && box < button)) problems.push("総括表の確認画面の並びが プレビュー → 確定前の確認 → 確定のボタン でない（内容を見る前に確定を押せる）")
     const btn = src(BUTTON)
-    if (!/const blockedByReadiness = missingRequired\.length > 0/.test(btn) || !/disabled=\{blockedByReadiness\}/.test(btn)) problems.push("確定のボタンが空の必須で押せなくなっていない")
+    if (!/const blockedByReadiness = missingRequired\.length > 0/.test(btn) || !/disabled=\{blockedByReadiness \|\| busy\}/.test(btn)) problems.push("確定のボタンが空の必須で押せなくなっていない")
     if (!/\{open && !blockedByReadiness && \(/.test(btn)) problems.push("確定のボタン: 空の必須があっても確定の確認が開く")
     if (!/if \(blockedNotice\) return blockedNotice/.test(btn)) problems.push("確定のボタン: 解約・契約なしの案内が消えた")
     const out = src(OUTPUT)
@@ -305,7 +305,7 @@ if (SELF_TEST) {
         ["見出し行も数える", swap(LIB, "if (isBekkiHeadingLabel(label)) return", ""), "見出し行"],
         ["確定の前にも点検者を見る", swap(LIB, "if (input.itiran !== undefined) {", "if (true) {"), "点検者一覧を渡さない"],
         ["注意で確定を止める", swap(LIB, "canFinalize: missing.length === 0", "canFinalize: missing.length === 0 && warnings.length === 0"), "注意なのに確定を止めている"],
-        ["確定のボタンを止めない", swap(BUTTON, "disabled={blockedByReadiness}", "disabled={false}"), "押せなくなっていない"],
+        ["確定のボタンを止めない", swap(BUTTON, "disabled={blockedByReadiness || busy}", "disabled={busy}"), "押せなくなっていない"],
         ["プレビューを確定の下に戻す", (p) => {
             const s = read(p)
             if (p !== PAGE) return s

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { baseFrom, draftKey, type DraftRecord, type StoredDraft } from "@/lib/draft-rules"
-import { formsHere, howToSend, isDone, leftOnDevice, nextStep, notShownYet, overlayStatus, unsentForms, type FormHere } from "@/lib/form-status"
+import { formsHere, howToSend, isDone, leftOnDevice, nextStep, notShownYet, onlyNeedsSending, overlayStatus, unsentForms, type FormHere } from "@/lib/form-status"
 import type { EquipmentProgress } from "@/lib/inspection-progress"
 import type { ItiranInputStepId } from "@/lib/itiran-input-flow"
 
@@ -111,6 +111,27 @@ describe("結果出力を止めておく、端末にだけある点検票", () =
     it("★開いても戻らない控え（前の版で、サーバーのほうが新しい）では止めない（送りようがなく、ずっと止まる）", () => {
         expect(leftOnDevice([draft("shokaki", { base: undefined })], "me", "i1", { shokaki: T(20) }, idle).waiting).toBe(0)
         expect(leftOnDevice([draft("shokaki", { base: undefined })], "me", "i1", { shokaki: T(5) }, idle).waiting).toBe(1)
+    })
+})
+
+describe("一覧の印（スマホ … 送るのを待つだけ）", () => {
+    const sent = { ...step({ ready: true }), unsent: false, clash: false }
+    const waits = { ...sent, unsent: true }
+    const how = (h: "wait" | "choose" | "open", id: ItiranInputStepId = "shokaki") => [{ id, how: h }]
+    it("★確かめ済みで送れていないものは、「◉ 確かめましたを押す」と分ける（もう一度押すのかと迷う）", () => {
+        expect(onlyNeedsSending(waits, how("wait"))).toBe(true)
+        // 複製の「要確認」は、送れれば消えるので、待つだけでよい
+        expect(onlyNeedsSending({ ...waits, unconfirmed: true }, how("wait"))).toBe(true)
+    })
+    it("★「確かめました」がまだ・残すほうを選ぶ・開かないと送れないものには付けない（することが残っている）", () => {
+        expect(onlyNeedsSending({ ...waits, defaulted: true }, how("wait"))).toBe(false)
+        expect(onlyNeedsSending({ ...waits, clash: true }, how("choose"))).toBe(false)
+        expect(onlyNeedsSending(waits, how("open"))).toBe(false)
+    })
+    it("送れたもの・まだ書いていないもの・ほかの設備の分では付けない", () => {
+        expect(onlyNeedsSending(sent, [])).toBe(false)
+        expect(onlyNeedsSending({ ...sent, ready: false }, [])).toBe(false)
+        expect(onlyNeedsSending(waits, how("wait", "shokasen"))).toBe(false)
     })
 })
 

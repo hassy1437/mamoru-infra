@@ -100,6 +100,11 @@ function wiring(files) {
     has(F.hubList, /"send" in next \? \(\s*<SendWaiting /, "点検票を書き終えて送るだけのとき、主のボタンで送れない")
     has(F.hubList, />\s*初期値のまま\s*</, "点検票の一覧で、判定が初期値のままの様式を見分けられない")
     has(F.hubList, /step\.unsent \? \(\s*<span className=\{CHIP\}>\{step\.clash \? "残すほうを選ぶ" : step\.defaulted \? "初期値のまま" : "まだ送れていません"\}<\/span>/, "点検票の一覧で、まだ送れていない様式（電波を待つもの・残すほうを選ぶもの）を見分けられない")
+    // ★2026-12-29: 確かめ済みで送るのを待つだけのものは、「◉ 確かめましたを押す」と印を分ける
+    has(F.hubList, /\) : onlyNeedsSending\(step, unsent\) \? \(\s*<Smartphone [^>]*\/>\s*\) : step\.ready \? \(\s*<CircleDot /, "点検票の一覧で、確かめ済みで送るのを待つだけのものに「◉（確かめましたを押す）」の印が付く")
+    has(F.hubList, /\{toSend > 0 && <>・<span [^>]*><Smartphone [^>]*\/> 書き終えて、送るのを待っている<\/span><\/>\}/, "点検票の一覧に、スマホの印の説明が無い")
+    has(F.hubList, /shown\.filter\(\(s\) => onlyNeedsSending\(s, unsent\)\)\.length/, "「送るだけ」の数え方が、行の印と別になっている")
+    has(F.hubList, /\{done \+ toSend === total && "あと "\}\{toSend\} 枚は送るだけ/, "まだ書いていない点検票が残っているのに「あと N 枚は送るだけ」と出る")
     has(F.progress, /\.select\("id, updated_at, defaulted:payload->judgments_defaulted"\)/, "点検票の進み具合が判定の初期値の印を読んでいない")
     has(F.status, /export const isDone = \(s: FormStatus\): boolean => s\.ready && !s\.defaulted && !s\.unconfirmed && !s\.unsent\n/, "開いただけの点検票を「完了」に数える")
     has(F.hubList, /shown\.filter\(isDone\)\.length/, "「完了」の数え方が、一覧だけ別になっている")
@@ -144,6 +149,10 @@ if (SELF_TEST) {
         ["書き終えても送るボタンを出さない", mut(F.hubList, '"send" in next ? (', '"send" in next && false ? ('), "主のボタンで送れない"],
         ["「まだ送れていません」の印を外す", mut(F.hubList, '"まだ送れていません"', '""'), "まだ送れていない様式"],
         ["ぶつかって止まっているのに、電波のせいに見せる", mut(F.hubList, 'step.clash ? "残すほうを選ぶ" : ', ""), "残すほうを選ぶもの"],
+        ["送るだけのものを、確かめ忘れと同じ印にする", mut(F.hubList, "onlyNeedsSending(step, unsent) ? (", "false ? ("), "送るのを待つだけのものに"],
+        ["スマホの印の説明を外す", mut(F.hubList, "書き終えて、送るのを待っている", ""), "印の説明が無い"],
+        ["「送るだけ」の枚数を、行の印と別に数える", mut(F.hubList, "shown.filter((s) => onlyNeedsSending(s, unsent)).length", "unsent.length"), "行の印と別"],
+        ["書いていないものが残っていても「あと」と言う", mut(F.hubList, 'done + toSend === total && "あと "', '"あと "'), "まだ書いていない点検票が残っている"],
         ["戻るを「別記ハブ」に戻す", mut(F.nav, "&larr; 点検票の一覧に戻る", "&larr; 別記ハブに戻る"), "と呼んでいる"],
         ["確定の知らせを外す", mut(F.finalize, 'toast.success("確定しました。PDF の出力と納品ができるようになりました")', ""), "何も知らせない"],
         ["報告書一覧を総括表の確認画面へ戻す", mut(F.reportList, "href={resumeTarget(r.id, r.itiran_id).href}", "href={`/inspection/${r.id}`}"), "止まった所"],

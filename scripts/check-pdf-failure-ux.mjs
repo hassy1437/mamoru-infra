@@ -11,7 +11,8 @@
 //   2. 5xx … 入力の修正では直らないことが伝わり、422の文言と混ざらない
 //   3. 本文が壊れた422 … 「PDF generation failed」に戻らず、収まらない旨は伝わる
 //   4. 通信断（fetch自体の失敗）… 通信エラーの可能性が伝わる
-//   5. 納品 … fit failure のときは「それ以外を結合して納品」を提示しない
+//   5. 納品 … 1 枚でも作れなければ、わけを問わず止める（「それ以外を結合して納品」を選ばせない）
+//      ★2026-12-29 に変えた。以前は、サーバの不具合・通信断だけは選ばせていた
 //
 // 使い方: node scripts/check-pdf-failure-ux.mjs
 import fs from "fs"
@@ -98,24 +99,48 @@ check(
 check(isFitFailure(new PdfRequestError(fit)), "isFitFailure が fit を判定できない")
 check(!isFitFailure(new PdfRequestError(srv)), "isFitFailure が server を fit と誤判定")
 
-// 5. 納品は fit failure で止まる（「それ以外を結合して納品」を出さない）
-const deliver = fs.readFileSync("src/components/deliver-report-button.tsx", "utf8")
-const fitBlock = deliver.match(/if \(fitFailures\.length > 0\)\s*\{([\s\S]*?)\n            \}/)
-check(Boolean(fitBlock), "納品ボタンに fitFailures の分岐が無い")
-if (fitBlock) {
-    check(!/window\.confirm/.test(fitBlock[1]), "fit failure なのに納品可否を選ばせている")
-    check(/return/.test(fitBlock[1]), "fit failure で納品を止めていない")
-    check(/納品できません/.test(fitBlock[1]), "納品を止めた理由が文言に無い")
+// 5. 納品は、1 枚でも作れなければ止まる（★抜けた法定書類がオーナーに届き、版として記録されてしまう）
+const DELIVER = "src/components/deliver-report-button.tsx"
+const deliverProblems = (src) => {
+    const out = []
+    const need = (ok, message) => { if (!ok) out.push(message) }
+    const fitBlock = src.match(/if \(fitFailures\.length > 0\)\s*\{([\s\S]*?)\n            \}/)
+    need(fitBlock, "納品ボタンに fitFailures の分岐が無い")
+    if (fitBlock) {
+        need(!/confirm\(/.test(fitBlock[1]), "fit failure なのに納品可否を選ばせている")
+        need(/return/.test(fitBlock[1]), "fit failure で納品を止めていない")
+        need(/fitText\(fitFailures\)/.test(fitBlock[1]), "fit failure で、どの項目かを出していない")
+    }
+    need(/fitText = [\s\S]{0,200}納品できません/.test(src), "納品を止めた理由が文言に無い")
+    const failBlock = src.match(/if \(failures\.length > 0\)\s*\{([\s\S]*?)\n            \}/)
+    need(failBlock, "納品ボタンに、作れなかった PDF（failures）の分岐が無い")
+    if (failBlock) {
+        need(!/confirm\(/.test(failBlock[1]), "作れなかった PDF があるのに、納品可否を選ばせている")
+        need(/return stop\(/.test(failBlock[1]), "作れなかった PDF があるのに、納品を止めていない")
+        need(/pdfFailedWords\(failures\)/.test(failBlock[1]), "どの点検票が作れなかったかを出していない")
+    }
+    need(!/結合して納品/.test(src.replace(/^\s*\/\/.*$/gm, "")), "「それ以外を結合して納品」の選択肢が残っている")
+    const upload = src.indexOf(".upload(")
+    need(failBlock && src.indexOf(failBlock[0]) < upload, "作れなかった PDF を見る前に、アップロードしている")
+    return out
 }
-// 5xx 側は従来どおり選ばせてよい（業者には直せないため）
-check(
-    /if \(failedLabels\.length > 0\)[\s\S]{0,200}window\.confirm/.test(deliver),
-    "サーバ障害時の「それ以外を結合」の選択肢が失われている",
-)
+const deliver = fs.readFileSync(DELIVER, "utf8")
+for (const p of deliverProblems(deliver)) check(false, p)
+// ★壊したら落ちるか（いつも走らせる。見張りの正規表現が古くなって、何も見なくなるのを防ぐ）
+const STOP = "return stop(words.why, words.text)\n            }\n\n            // ★納品前の警告"
+for (const [label, from, to] of [
+    ["選ばせる形に戻す", STOP, 'if (!window.confirm("それ以外を結合して納品しますか？")) return\n            }\n\n            // ★納品前の警告'],
+    ["止めずに進む", STOP, "console.warn(words.text)\n            }\n\n            // ★納品前の警告"],
+    ["作れなかった PDF を見ない", "if (failures.length > 0) {", "if (false) {"],
+    ["枠に収まらなくても進む", "setMessage(fitText(fitFailures))\n                return", "setMessage(fitText(fitFailures))"],
+]) {
+    check(deliver.includes(from), `逆の確かめが組み立てられない: ${label}`)
+    check(deliverProblems(deliver.replace(from, to)).length > 0, `壊しても気づかない: ${label}`)
+}
 
 if (problems.length) {
     console.error("PDF_FAILURE_UX_CHECK_FAILED")
     for (const p of problems) console.error(`  - ${p}`)
     process.exit(1)
 }
-console.log("PDF_FAILURE_UX_CHECK_OK（422/5xx/壊れた本文/通信断 を区別・納品は fit で停止）")
+console.log("PDF_FAILURE_UX_CHECK_OK（422/5xx/壊れた本文/通信断 を区別・納品は 1 枚でも作れなければ停止）")

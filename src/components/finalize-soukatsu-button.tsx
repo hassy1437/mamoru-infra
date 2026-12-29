@@ -4,7 +4,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { MATCHING_VENDOR_HOME_URL } from "@/lib/matching-site"
 import { useRouter } from "next/navigation"
-import { AlertTriangle, CheckCircle2, Ban, Lock } from "lucide-react"
+import { AlertTriangle, CheckCircle2, Ban, Loader2, Lock, RotateCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ACTION_BUTTON, ACTION_ROW, ACTION_ROW_SECONDARY } from "@/lib/action-button"
 import { createClient } from "@/lib/supabase/client"
@@ -17,6 +17,11 @@ import {
     type FinalizationRow,
 } from "@/lib/finalization"
 import { formatJstDateTime } from "@/lib/date-utils"
+import { ReportChanged, ReportProblem } from "@/components/report-notice"
+import { lookForFinalization, readyToFinalize, recordFinalization, type FinalizeOutcome } from "@/lib/record-finalization"
+import { fetchReportVersion, record } from "@/lib/report-check"
+import type { ReportVersion } from "@/lib/report-version"
+import { AGAIN, CHECK_AGAIN } from "@/lib/report-words"
 
 /**
  * 総括表の「確定」。
@@ -40,6 +45,9 @@ import { formatJstDateTime } from "@/lib/date-utils"
  * ■ ★必須の項目が空のあいだは押せない（missingRequired・src/lib/report-readiness.ts・2026-10-19 打合せ #101）
  *   届出者・名称・所在地・用途・延べ面積・地上階数・点検年月日・設備。★止めるのは画面だけで、DB は止めない
  *   （判定できないときは止めない・src/lib/finalization.ts）。何が空か・どこで直すかは上の「確定前の確認」が出す。
+ *
+ * ■ ★金額を見せる前と、確定する前に、いちばん新しい中身かを確かめる（2026-12-29・src/lib/record-finalization.ts）
+ *   返事が切れたら「失敗」と言わず、確定の記録を見る。以前は英語のエラーが出て、もう一度押すと 2 回目の確定になっていた。
  */
 export default function FinalizeSoukatsuButton({
     soukatsuId,
@@ -50,8 +58,14 @@ export default function FinalizeSoukatsuButton({
     notContracted = false,
     identityChanged = false,
     missingRequired = [],
+    itiranId = null,
+    version,
 }: {
     soukatsuId: string
+    /** 結果出力の画面だけ渡す（点検者一覧表と点検票も、直されていないかを見る） */
+    itiranId?: string | null
+    /** この画面の中身の版（src/lib/report-version.ts） */
+    version: ReportVersion
     preview: FinalizationPreview | null
     finalized: FinalizationRow[]
     duplicates: DuplicateInfo[]
@@ -66,7 +80,18 @@ export default function FinalizeSoukatsuButton({
     const [confirmingDup, setConfirmingDup] = useState(false)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    /** 確定できなかった・できたか分からない・先に確定された（ボタンの下に出す） */
+    const [halted, setHalted] = useState<Exclude<FinalizeOutcome, { kind: "finalized" | "refused" }> | null>(null)
+    const [looking, setLooking] = useState(false)
     const router = useRouter()
+
+    // ★画面が新しくなったら、前の中身についての知らせをやめる
+    const versionKey = JSON.stringify(version)
+    const [seenKey, setSeenKey] = useState(versionKey)
+    if (seenKey !== versionKey) {
+        setSeenKey(versionKey)
+        setHalted(null)
+    }
 
     const alreadyFinalized = finalized.length > 0
 
@@ -91,33 +116,69 @@ export default function FinalizeSoukatsuButton({
         </p>
     ) : null
 
+    const check = () => fetchReportVersion(soukatsuId, itiranId)
+    const halt = (outcome: NonNullable<typeof halted>) => {
+        setOpen(false)
+        setConfirmingDup(false)
+        setHalted(outcome)
+    }
+
+    /** 金額を見せる。★その前に確かめる（古い画面の金額を見せない） */
+    async function show() {
+        setBusy(true)
+        setError(null)
+        setHalted(null)
+        const ready = await readyToFinalize(version, check)
+        setBusy(false)
+        if (Array.isArray(ready)) setOpen(true)
+        else halt(ready)
+    }
+
+    /** 確定の記録があるかを、もう一度見る */
+    async function lookAgain(before: string[]) {
+        setBusy(true)
+        const outcome = await lookForFinalization(before, { check })
+        setBusy(false)
+        if (outcome.kind === "finalized") finish()
+        else if (outcome.kind !== "refused") halt(outcome)
+    }
+
     async function run(duplicateConfirmed: boolean) {
         setBusy(true)
         setError(null)
         const supabase = createClient()
-        const { error: e } = await supabase.rpc("finalize_soukatsu", {
-            p_soukatsu_id: soukatsuId,
-            p_duplicate_confirmed: duplicateConfirmed,
+        const outcome = await recordFinalization(version, {
+            check,
+            send: () => record((signal) => supabase.rpc("finalize_soukatsu", {
+                p_soukatsu_id: soukatsuId,
+                p_duplicate_confirmed: duplicateConfirmed,
+            }).abortSignal(signal)),
+            onUnsure: () => setLooking(true),
         })
         setBusy(false)
-        if (e) {
-            // ★確認が要るときは弾かれるのではなく、確認を求められている
-            if (/DUPLICATE_CONFIRM_REQUIRED/.test(e.message)) {
-                setOpen(false)
-                setConfirmingDup(true)
-                return
-            }
-            // ★解約日を迎えた・契約が無い（画面を開いたあとで変わった等）。文を出し、画面を読み直して案内に替える
-            if (/^(VENDOR_CANCELLED|VENDOR_NOT_CONTRACTED)/.test(e.message)) {
-                setError(e.message.replace(/^(VENDOR_CANCELLED|VENDOR_NOT_CONTRACTED)\s*/, ""))
-                router.refresh()
-                return
-            }
-            setError(e.message)
+        setLooking(false)
+        if (outcome.kind === "finalized") return finish()
+        if (outcome.kind !== "refused") return halt(outcome)
+        const e = outcome
+        // ★確認が要るときは弾かれるのではなく、確認を求められている
+        if (/DUPLICATE_CONFIRM_REQUIRED/.test(e.message)) {
+            setOpen(false)
+            setConfirmingDup(true)
             return
         }
+        // ★解約日を迎えた・契約が無い（画面を開いたあとで変わった等）。文を出し、画面を読み直して案内に替える
+        if (/^(VENDOR_CANCELLED|VENDOR_NOT_CONTRACTED)/.test(e.message)) {
+            setError(e.message.replace(/^(VENDOR_CANCELLED|VENDOR_NOT_CONTRACTED)\s*/, ""))
+            router.refresh()
+            return
+        }
+        setError(e.message)
+    }
+
+    function finish() {
         setOpen(false)
         setConfirmingDup(false)
+        setHalted(null)
         // ★確定したことと次にやることを知らせる（2026-10-21）。以前は画面を読み直すだけで、確定のボタンが消えたことしか分からなかった
         toast.success("確定しました。PDF の出力と納品ができるようになりました")
         router.refresh()
@@ -176,6 +237,9 @@ export default function FinalizeSoukatsuButton({
     const codes = preview.equipment_codes ?? []
     // ★必須の項目が空なら押せない（画面だけ。DB は止めない）
     const blockedByReadiness = missingRequired.length > 0
+    const busyLabel = (
+        <><Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />{looking ? "確定できたか確かめています" : "確定中…"}</>
+    )
 
     return (
         <>
@@ -186,14 +250,44 @@ export default function FinalizeSoukatsuButton({
                     <span>{IDENTITY_CHANGED_MESSAGE}</span>
                 </p>
             )}
-            <Button
-                onClick={() => setOpen(true)}
-                disabled={blockedByReadiness}
-                aria-describedby={blockedByReadiness ? "finalize-readiness-note" : undefined}
-                className={`${ACTION_BUTTON} bg-brand-600 hover:bg-brand-700 text-white`}
-            >
-                この点検を確定する
-            </Button>
+            {halted?.kind === "unknown" ? (
+                // ★できたか分からない間は、確定のボタンを出さない（押すと 2 回目の確定になりうる）
+                <div className="space-y-3">
+                    <ReportProblem title="確定できたか、まだ分かりません。" why={halted.why} calm>{CHECK_AGAIN[halted.why]}</ReportProblem>
+                    <Button
+                        onClick={() => lookAgain(halted.before)}
+                        disabled={busy}
+                        aria-busy={busy}
+                        className={`${ACTION_BUTTON} bg-brand-600 hover:bg-brand-700 text-white`}
+                    >
+                        {busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <RotateCw className="h-5 w-5" aria-hidden="true" />}
+                        {busy ? "少しお待ちください" : "もう一度確かめる"}
+                    </Button>
+                </div>
+            ) : (
+                <Button
+                    onClick={show}
+                    disabled={blockedByReadiness || busy}
+                    aria-busy={busy}
+                    aria-describedby={blockedByReadiness ? "finalize-readiness-note" : undefined}
+                    className={`${ACTION_BUTTON} bg-brand-600 hover:bg-brand-700 text-white`}
+                >
+                    {busy && !open && !confirmingDup ? (
+                        <><Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />確かめています…</>
+                    ) : "この点検を確定する"}
+                </Button>
+            )}
+            {halted?.kind === "stopped" && (
+                <div className="mt-3"><ReportProblem title="まだ確定していません。" why={halted.why}>{AGAIN[halted.why]}</ReportProblem></div>
+            )}
+            {halted?.kind === "missing" && (
+                <div className="mt-3"><ReportProblem title="確定の記録が見つかりません。" why="network">もう一度押してください。</ReportProblem></div>
+            )}
+            {halted?.kind === "changed" && (
+                <ReportChanged taken={halted.taken ? "すでに確定されています。" : null} names={halted.names} onRefreshed={() => setHalted(null)}>
+                    {!halted.taken && "まだ確定していません。"}
+                </ReportChanged>
+            )}
             {blockedByReadiness && (
                 <p id="finalize-readiness-note" role="note" className="mt-2 flex items-start gap-2 text-sm leading-relaxed text-slate-700">
                     <Ban className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
@@ -284,10 +378,11 @@ export default function FinalizeSoukatsuButton({
                             </Button>
                             <Button
                                 disabled={busy}
+                                aria-busy={busy}
                                 onClick={() => run(false)}
                                 className={`${ACTION_BUTTON} bg-brand-600 hover:bg-brand-700 text-white`}
                             >
-                                {busy ? "確定中…" : "確定する"}
+                                {busy ? busyLabel : "確定する"}
                             </Button>
                         </div>
                     </div>
@@ -358,10 +453,11 @@ export default function FinalizeSoukatsuButton({
                             </Button>
                             <Button
                                 disabled={busy}
+                                aria-busy={busy}
                                 onClick={() => run(true)}
                                 className={`${ACTION_BUTTON} bg-amber-600 hover:bg-amber-700 text-white`}
                             >
-                                {busy ? "確定中…" : "別の点検として確定する"}
+                                {busy ? busyLabel : "別の点検として確定する"}
                             </Button>
                         </div>
                     </div>

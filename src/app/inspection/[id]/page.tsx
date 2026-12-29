@@ -9,6 +9,7 @@ import StepIndicator from "@/components/step-indicator"
 import { INSPECTION_STEPS } from "@/lib/inspection-steps"
 import Breadcrumb from "@/components/breadcrumb"
 import FinalizeSoukatsuButton from "@/components/finalize-soukatsu-button"
+import { reportVersion } from "@/lib/report-version"
 import { canDownloadPdf, finalizeBlockNotice, FINALIZATION_ERROR_MESSAGE, loadFinalizationState, pdfGateMessage } from "@/lib/finalization"
 import WithdrawnMatchNotice from "@/components/withdrawn-match-notice"
 import { withdrawnAtOf } from "@/lib/match-withdrawn"
@@ -84,7 +85,7 @@ export default async function InspectionDetailPage({ params }: { params: Promise
         && !finalizeBlockNotice(finalization.blockedSince, finalization.notContracted)
 
     return (
-        <div className="min-h-screen bg-canvas p-4 md:p-8">
+        <div data-report-page className="min-h-screen bg-canvas p-4 md:p-8">
             <div className="max-w-[210mm] mx-auto mb-6">
                 <Breadcrumb items={[
                     { label: "点検", href: "/inspection" },
@@ -169,6 +170,7 @@ export default async function InspectionDetailPage({ params }: { params: Promise
                         notContracted={finalization.notContracted}
                         identityChanged={finalization.identityChanged}
                         missingRequired={readiness.missing.map((m) => m.label)}
+                        version={reportVersion({ soukatsu: report, itiran: null, property, forms: {}, deliveries: null, finalized: finalization.finalized })}
                     />
                 </div>
             )}

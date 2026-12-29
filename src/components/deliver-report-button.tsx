@@ -3,21 +3,33 @@
 import { Button } from "@/components/ui/button"
 import { ACTION_BUTTON } from "@/lib/action-button"
 import { MATCHING_VENDOR_HOME_URL } from "@/lib/matching-site"
-import { CheckCircle2, Loader2, MinusCircle, Send } from "lucide-react"
-import { useState } from "react"
+import { CheckCircle2, HelpCircle, Loader2, MinusCircle, RotateCw, Send } from "lucide-react"
+import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { findBlankJudgmentSections } from "@/lib/blank-judgment-sections"
 import { formatJstYmd } from "@/lib/date-utils"
 import { findInspectionTypeMismatches } from "@/lib/inspection-type-consistency"
 import {
-    ALL_PDF_FAILED,
+    AllPdfFailed,
     buildMergedReport,
     triggerDownload,
+    type FitFailureDetail,
     type ReportInputs,
 } from "@/lib/build-merged-report"
+import { ReportChanged, ReportProblem } from "@/components/report-notice"
+import { cutOff } from "@/lib/cut-off"
+import { recordDelivery, type Attempt } from "@/lib/record-delivery"
+import { alreadyUploaded, CHECK_MS, fetchReportVersion, record, type Why } from "@/lib/report-check"
+import { changedNames, deliveredSince, type ReportVersion } from "@/lib/report-version"
+import { AGAIN, CHECK_AGAIN, pdfFailedWords } from "@/lib/report-words"
 
 const BUCKET = "report-deliveries"
+
+/** どの PDF からも、これだけの間なにも届かなければ切り上げる */
+const PDF_SILENCE_MS = 60_000
+/** アップロードを待つ長さ。★通信制限中（128kbps ほど）でも、送り終えるまで待つ（1 秒に 12KB で数える。点検票 23 枚で 8.4MB あった） */
+const uploadLimitMs = (bytes: number) => Math.max(120_000, bytes / 12)
 
 export type Delivery = {
     id: string
@@ -60,20 +72,41 @@ interface DeliverReportButtonProps {
     canDeliver?: boolean
     /** 確定前の案内を差し替える（解約日を迎えて確定できないとき・finalizeBlockedGateMessage）。null なら既定の文 */
     gateMessage?: string | null
+    soukatsuId: string
     itiranId: string // p_source_itiran_id（複製ゲート用・常に渡す＝迂回しない）
+    /** この画面の中身の版。★納品の前に、いまの版と比べる（src/lib/report-version.ts） */
+    version: ReportVersion
     inspectionType: string // この soukatsu の種別（機器点検 / 総合点検）
     inspectionDate: string // p_inspection_date（YYYY-MM-DD）
     status: DeliveryStatus | null // get_match_deliveries の結果
     cloneMeta?: CloneMeta | null // 複製由来なら最終確認ゲートを描画
 }
 
-type Phase = "idle" | "building" | "uploading" | "recording" | "done" | "error"
+/**
+ * confirming … 記録の返事が切れたので、納品できたかを確かめている
+ * unknown … 納品できたか分からない（★納品のボタンは出さない。押すと 2 回目の納品になりうる）
+ */
+type Phase = "idle" | "checking" | "building" | "uploading" | "recording" | "confirming" | "unknown" | "done" | "error"
 
-function isDuplicateError(message: string | undefined): boolean {
-    if (!message) return false
-    const m = message.toLowerCase()
-    return m.includes("exist") || m.includes("duplicate")
+const BUSY_LABEL: Partial<Record<Phase, string>> = {
+    checking: "確かめています…",
+    uploading: "アップロード中...",
+    recording: "納品を記録中...",
+    confirming: "少しお待ちください",
 }
+
+type Problem = { title: string; why: Why | "fit"; text: string }
+type Changed = { names: string[]; taken: boolean; unsure: boolean }
+
+/** 枠に収まらない項目は業者が直せるので、どの様式のどの項目が何字超過かまで出す */
+const fitText = (fitFailures: FitFailureDetail[]) => [
+    "枠に収まらない項目があるため、納品できません。",
+    "次の項目を短くしてから、もう一度納品してください:",
+    ...fitFailures.flatMap((f) => [
+        `【${f.label}】`,
+        ...f.items.map((it) => `  ${it.label}: ${it.input}文字（${it.over}文字超過）`),
+    ]),
+].join("\n")
 
 function formatDate(iso: string): string {
     // ★日本時間の日付（src/lib/date-utils.ts）。以前は iso.slice(0, 10) で、朝 9 時より前の納品が前日の日付になっていた
@@ -95,7 +128,9 @@ export default function DeliverReportButton({
     matchId,
     canDeliver = true,
     gateMessage = null,
+    soukatsuId,
     itiranId,
+    version,
     inspectionType,
     inspectionDate,
     status,
@@ -107,6 +142,25 @@ export default function DeliverReportButton({
     const [phase, setPhase] = useState<Phase>("idle")
     const [progress, setProgress] = useState({ done: 0, total: 0 })
     const [message, setMessage] = useState<string | null>(null)
+    const [problem, setProblem] = useState<Problem | null>(null)
+    const [changed, setChanged] = useState<Changed | null>(null)
+    /** 記録の途中の納品（「もう一度確かめる」で続ける） */
+    const attempt = useRef<(Attempt & { blob: Blob; path: string }) | null>(null)
+
+    // ★画面が新しくなったら、前の中身についての知らせをやめる（納品できたかも、サーバーの記録で分かる）
+    const forget = () => {
+        setChanged(null)
+        if (phase === "unknown" || phase === "idle") {
+            setPhase("idle")
+            setProblem(null)
+        }
+    }
+    const versionKey = JSON.stringify(version)
+    const [seenKey, setSeenKey] = useState(versionKey)
+    if (seenKey !== versionKey) {
+        setSeenKey(versionKey)
+        forget()
+    }
 
     // 複製ゲート: cloneMeta があれば最終確認チェックを「常に」描画（複製元0本itiran＝未確認0でも
     // 描画しないと clone_confirmed_at を立てられず永久に納品不能になる）。無効化は未確認が残る間だけ。
@@ -119,19 +173,37 @@ export default function DeliverReportButton({
     // 複製由来は「未確認ゼロ」かつ「最終確認済み」でなければ納品不可（deliver_report ゲートの先回り）。
     const cloneBlocked = isClone && (hasUnconfirmed || !confirmed)
 
+    /** 「最終確認」で自分が進めた総括表の時刻（画面が新しくなるまで） */
+    const [ownSave, setOwnSave] = useState<{ page: string | null; to: string } | null>(null)
+    const shown: ReportVersion = ownSave && ownSave.page === version.soukatsu ? { ...version, soukatsu: ownSave.to } : version
+
     const toggleConfirm = async (checked: boolean) => {
         if (!cloneMeta) return
         setConfirmSaving(true)
         // clone_confirmed_at を直接 update（RLS: soukatsu は owner の ALL。専用RPC不要＝deliver_report が本体ゲート）。
-        const { error } = await supabase
+        // ★この保存で総括表の時刻が進む。自分の保存で納品が止まらないように、進んだ時刻を覚える。
+        //   画面を開いたときの時刻のままのときだけ保存する（ほかの人の直しが、自分の保存に隠れてしまう）
+        const update = supabase
             .from("inspection_soukatsu")
             .update({ clone_confirmed_at: checked ? new Date().toISOString() : null })
             .eq("id", cloneMeta.soukatsuId)
+        const asked = (shown.soukatsu ? update.eq("updated_at", shown.soukatsu) : update).select("updated_at")
+        // ★返事が来ないままだと、チェックも納品のボタンも押せないままになる
+        const answer = await cutOff(CHECK_MS, async (signal) => await asked.abortSignal(signal)).catch(() => null)
         setConfirmSaving(false)
-        if (error) {
-            setMessage(`最終確認の保存に失敗しました: ${error.message}`)
+        if (!answer || answer.error) {
+            console.error("[deliver] confirm failed:", answer?.error)
+            const why = !answer?.status ? "network" : answer.status === 401 ? "auth" : "server"
+            setProblem({ title: "最終確認を保存できませんでした。", why, text: AGAIN[why] })
             return
         }
+        setProblem(null)
+        const saved = (answer.data as { updated_at: string }[] | null)?.[0]
+        if (!saved) {
+            setChanged({ names: ["総括表"], taken: false, unsure: phase === "done" })
+            return
+        }
+        setOwnSave({ page: version.soukatsu, to: saved.updated_at })
         setConfirmed(checked)
         router.refresh()
     }
@@ -154,7 +226,58 @@ export default function DeliverReportButton({
     )
 
     const fileNameJa = `点検報告書_${inspectionType}_${buildingName || "報告書"}.pdf`
-    const busy = phase === "building" || phase === "uploading" || phase === "recording"
+    const busy = phase === "building" || phase in BUSY_LABEL
+    // ★再納品で「まだ納品していません」と言うと、上の「納品済み」と食い違う
+    const notYet = currentLatest ? "まだ再納品していません。" : "まだ納品していません。"
+
+    const stop = (why: Why | "fit", text: string) => {
+        setPhase("idle")
+        setProblem({ title: notYet, why, text })
+    }
+    const check = () => fetchReportVersion(soukatsuId, itiranId)
+
+    /** 記録する（「もう一度確かめる」もここから） */
+    const recordAttempt = async () => {
+        const current = attempt.current
+        if (!current) return
+        setProblem(null)
+        setPhase(current.unsure ? "confirming" : "recording")
+        const outcome = await recordDelivery(current, inspectionType, {
+            check,
+            // upload 成功後に呼ぶ＝失敗の非対称性で安全側（記録が無ければ、残ったファイルはオーナーに見えない）
+            send: () => record((signal) => supabase.rpc("deliver_report", {
+                p_match_id: matchId,
+                p_delivery_id: current.id,
+                p_inspection_type: inspectionType,
+                p_storage_path: current.path,
+                p_file_name: fileNameJa,
+                p_inspection_date: inspectionDate,
+                p_note: null,
+                // 複製ゲート用に常に itiran を渡す（複製由来でなければサーバ側で素通り）。迂回しない。
+                p_source_itiran_id: itiranId,
+            }).abortSignal(signal)),
+            onUnsure: () => setPhase("confirming"),
+        })
+        if (outcome.kind === "delivered") {
+            // 納品したものと同一の blob を控えとしてダウンロード（物理的に同一）
+            triggerDownload(current.blob, fileNameJa)
+            attempt.current = null
+            setPhase("done")
+            setMessage("オーナーへ納品しました（同じPDFを控えとしてダウンロードしました）")
+            router.refresh()
+        } else if (outcome.kind === "changed") {
+            setPhase(current.unsure ? "unknown" : "idle")
+            setChanged({ ...outcome, unsure: current.unsure })
+        } else if (outcome.kind === "refused") {
+            setPhase("error")
+            setMessage(`納品の記録に失敗しました: ${outcome.message}`)
+        } else if (outcome.kind === "stopped") {
+            stop(outcome.why, AGAIN[outcome.why])
+        } else {
+            setPhase("unknown")
+            setProblem({ title: "納品できたか、まだ分かりません。", why: outcome.why, text: CHECK_AGAIN[outcome.why] })
+        }
+    }
 
     const handleDeliver = async () => {
         // 再納品は確認
@@ -165,14 +288,30 @@ export default function DeliverReportButton({
             if (!ok) return
         }
 
-        setPhase("building")
+        attempt.current = null
+        setPhase("checking")
         setMessage(null)
+        setProblem(null)
+        setChanged(null)
         setProgress({ done: 0, total: 0 })
 
+        // ★この画面の中身で PDF を作るので、先に、いちばん新しいかを確かめる（2026-12-29）。以前は、開いたあとに
+        //   ほかの人が直していても、気づかずに直す前の中身で納品していた。記録の直前にも、もう一度確かめる（recordDelivery）
+        const now = await check()
+        if (typeof now === "string") return stop(now, AGAIN[now])
+        const names = changedNames(shown, now)
+        const taken = deliveredSince(shown, now, inspectionType)
+        if (names.length > 0 || taken) {
+            setPhase("idle")
+            setChanged({ names, taken, unsure: false })
+            return
+        }
+
+        setPhase("building")
         try {
             // 1) Blob を1回だけ生成（この blob を upload と download の両方に使う）
-            const { blob, failedLabels, fitFailures, shrinkWarnings, choiceWarnings, belowMinWarnings } = await buildMergedReport(input, (done, total) =>
-                setProgress({ done, total }),
+            const { blob, failures, fitFailures, shrinkWarnings, choiceWarnings, belowMinWarnings } = await buildMergedReport(input, (done, total) =>
+                setProgress({ done, total }), PDF_SILENCE_MS,
             )
 
             // ★原因で分ける。枠に収まらない項目は業者が直せるので、直してから納品させる。
@@ -180,30 +319,15 @@ export default function DeliverReportButton({
             //   オーナーに届き、しかも report_deliveries に版として記録されてしまう。
             if (fitFailures.length > 0) {
                 setPhase("error")
-                setMessage(
-                    [
-                        "枠に収まらない項目があるため、納品できません。",
-                        "次の項目を短くしてから、もう一度納品してください:",
-                        ...fitFailures.flatMap((f) => [
-                            `【${f.label}】`,
-                            ...f.items.map(
-                                (it) => `  ${it.label}: ${it.input}文字（${it.over}文字超過）`,
-                            ),
-                        ]),
-                    ].join("\n"),
-                )
+                setMessage(fitText(fitFailures))
                 return
             }
 
-            // サーバ側の不具合・通信断は業者には直せないので、従来どおり選ばせる
-            if (failedLabels.length > 0) {
-                const ok = window.confirm(
-                    `一部の様式PDF生成に失敗しました（${failedLabels.join(", ")}）。\nそれ以外を結合して納品しますか？`,
-                )
-                if (!ok) {
-                    setPhase("idle")
-                    return
-                }
+            // ★1 枚でも作れなければ、納品しない（2026-12-29・橋本さんが決めた）。2026-07-25 からは、サーバの不具合・通信断は
+            //   業者に直せないので「それ以外を結合して納品しますか？」と選ばせていたが、抜けた報告書がオーナーに届く
+            if (failures.length > 0) {
+                const words = pdfFailedWords(failures)
+                return stop(words.why, words.text)
             }
 
             // ★納品前の警告。PDFは有効なので**止めない**が、納品は
@@ -270,55 +394,37 @@ export default function DeliverReportButton({
                 }
             }
 
-            // 2) upload（upsert:false。万一パス衝突なら delivery_id を再採番して1回だけ再試行）
+            // 2) upload（upsert:false）。★同じ番号のファイルがもうあれば、この端末が送り終えている（返事だけが切れて、送り直した）
             setPhase("uploading")
-            let deliveryId = crypto.randomUUID()
-            let path = `${matchId}/${deliveryId}/report.pdf`
-            let up = await supabase.storage
-                .from(BUCKET)
-                .upload(path, blob, { upsert: false, contentType: "application/pdf" })
-            if (up.error && isDuplicateError(up.error.message)) {
-                deliveryId = crypto.randomUUID()
-                path = `${matchId}/${deliveryId}/report.pdf`
-                up = await supabase.storage
-                    .from(BUCKET)
-                    .upload(path, blob, { upsert: false, contentType: "application/pdf" })
-            }
-            if (up.error) {
-                throw new Error(`アップロードに失敗しました: ${up.error.message}`)
+            const id = crypto.randomUUID()
+            const path = `${matchId}/${id}/report.pdf`
+            const up = await cutOff(uploadLimitMs(blob.size), () =>
+                supabase.storage.from(BUCKET).upload(path, blob, { upsert: false, contentType: "application/pdf" }),
+            ).catch(() => null)
+            if (!up) return stop("network", AGAIN.network)
+            if (up.error && !alreadyUploaded(up.error)) {
+                console.error("[deliver] upload failed:", up.error)
+                // ★番号が無ければ、届いていない。ログイン切れは返り方がまちまちなので、聞く口に確かめる
+                const reached = "status" in up.error && !!up.error.status
+                const why = !reached ? "network" : (await check()) === "auth" ? "auth" : "server"
+                return stop(why, AGAIN[why])
             }
 
-            // 3) 納品を記録（upload成功後に呼ぶ＝失敗の非対称性で安全側）
-            setPhase("recording")
-            const { error: rpcError } = await supabase.rpc("deliver_report", {
-                p_match_id: matchId,
-                p_delivery_id: deliveryId,
-                p_inspection_type: inspectionType,
-                p_storage_path: path,
-                p_file_name: fileNameJa,
-                p_inspection_date: inspectionDate,
-                p_note: null,
-                // 複製ゲート用に常に itiran を渡す（複製由来でなければサーバ側で素通り）。迂回しない。
-                p_source_itiran_id: itiranId,
-            })
-            if (rpcError) {
-                // RPC失敗 = 孤児ファイルが残るがオーナーには見えない（納品レコード無し）。
-                throw new Error(`納品の記録に失敗しました: ${rpcError.message}`)
-            }
-
-            // 4) 納品したものと同一の blob を控えとしてダウンロード（物理的に同一）
-            triggerDownload(blob, fileNameJa)
-
-            setPhase("done")
-            setMessage("オーナーへ納品しました（同じPDFを控えとしてダウンロードしました）")
-            router.refresh()
+            // 3) 納品を記録
+            attempt.current = { id, path, blob, shown, unsure: false }
+            await recordAttempt()
         } catch (e) {
-            setPhase("error")
-            if (e instanceof Error && e.message === ALL_PDF_FAILED) {
-                setMessage("全てのPDF生成に失敗しました。時間をおいて再試行してください。")
-            } else {
-                setMessage(e instanceof Error ? e.message : "納品に失敗しました。再試行してください。")
+            if (e instanceof AllPdfFailed) {
+                if (e.fitFailures.length > 0) {
+                    setPhase("error")
+                    setMessage(fitText(e.fitFailures))
+                    return
+                }
+                const words = pdfFailedWords(e.failures, true)
+                return stop(words.why, words.text)
             }
+            console.error("[deliver] failed:", e)
+            stop("server", AGAIN.server)
         }
     }
 
@@ -333,6 +439,15 @@ export default function DeliverReportButton({
             <div className="space-y-1">
                 {allTypes.map((type) => {
                     const latest = latestFor(deliveries, type)
+                    // ★できたか分からない間は「未納品」と言わない（信じて、もう一度納品してしまう）
+                    const unsure = type === inspectionType && (phase === "confirming" || phase === "unknown")
+                    if (unsure) return (
+                        <div key={type} className="flex items-center gap-2 text-sm">
+                            <HelpCircle className="h-4 w-4 shrink-0 text-slate-700" aria-hidden="true" />
+                            <span className="font-medium">{type}</span>
+                            <span className="font-bold text-slate-700">{phase === "confirming" ? "納品できたか確かめています" : "まだ分かりません"}</span>
+                        </div>
+                    )
                     return (
                         <div key={type} className="flex items-center gap-2 text-sm">
                             {latest ? (
@@ -369,7 +484,8 @@ export default function DeliverReportButton({
                         type="checkbox"
                         className="mt-0.5 h-4 w-4"
                         checked={confirmed}
-                        disabled={confirmSaving || hasUnconfirmed}
+                        // ★納品の途中と、できたか分からない間は触らせない（保存のし直しで「もう一度確かめる」が消えて、2 回目の納品ができてしまう）
+                        disabled={confirmSaving || hasUnconfirmed || busy || phase === "unknown"}
                         onChange={(e) => toggleConfirm(e.target.checked)}
                     />
                     <span>
@@ -388,29 +504,46 @@ export default function DeliverReportButton({
                 </p>
             )}
 
-            <Button
-                onClick={handleDeliver}
-                disabled={busy || cloneBlocked || !canDeliver}
-                className={`${ACTION_BUTTON} bg-teal-700 hover:bg-teal-800 text-white`}
-            >
-                {busy ? (
-                    <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        {phase === "building"
-                            ? `PDF生成中... (${progress.done}/${progress.total})`
-                            : phase === "uploading"
-                              ? "アップロード中..."
-                              : "納品を記録中..."}
-                    </>
-                ) : (
-                    <>
-                        <Send className="mr-2 h-4 w-4" />
-                        {currentLatest
-                            ? `${inspectionType}を再納品（v${currentLatest.version + 1}）`
-                            : `${inspectionType}をオーナーへ納品`}
-                    </>
-                )}
-            </Button>
+            {problem && <ReportProblem title={problem.title} why={problem.why} calm={phase === "unknown"}>{problem.text}</ReportProblem>}
+
+            {phase === "unknown" ? (
+                // ★直されたあとは、確かめ直しても納品へ進めない。画面を新しくしてもらう（下の知らせのボタン）
+                !changed && (
+                    <Button onClick={recordAttempt} className={`${ACTION_BUTTON} bg-teal-700 hover:bg-teal-800 text-white`}>
+                        <RotateCw className="h-5 w-5" aria-hidden="true" />
+                        もう一度確かめる
+                    </Button>
+                )
+            ) : (
+                <Button
+                    onClick={handleDeliver}
+                    disabled={busy || confirmSaving || cloneBlocked || !canDeliver}
+                    aria-busy={busy}
+                    // ★幅の狭いスマホでは、文字に押されてアイコンが消えていた
+                    className={`${ACTION_BUTTON} bg-teal-700 px-3 hover:bg-teal-800 text-white`}
+                >
+                    {busy ? (
+                        <>
+                            <Loader2 className="h-5 w-5 shrink-0 animate-spin" aria-hidden="true" />
+                            {BUSY_LABEL[phase] ?? `PDF生成中... (${progress.done}/${progress.total})`}
+                        </>
+                    ) : (
+                        <>
+                            <Send className="h-5 w-5 shrink-0" aria-hidden="true" />
+                            {currentLatest
+                                ? `${inspectionType}を再納品（v${currentLatest.version + 1}）`
+                                : `${inspectionType}をオーナーへ納品`}
+                        </>
+                    )}
+                </Button>
+            )}
+
+            {changed && (
+                <ReportChanged taken={changed.taken ? "すでに納品されています。" : null} names={changed.names} onRefreshed={forget}>
+                    {/* ★1 回でも記録を送ったあとは、前の分があとから届くことがあるので言わない */}
+                    {!changed.unsure && !changed.taken && notYet}
+                </ReportChanged>
+            )}
 
             {cloneBlocked && (
                 <p className="text-xs text-amber-600">

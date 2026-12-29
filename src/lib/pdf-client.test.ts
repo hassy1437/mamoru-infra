@@ -103,6 +103,15 @@ describe("fetchPdf", () => {
         expect(pdfErrorText(e, "既定")).toContain("建物名: 40文字（20文字超過）")
     })
 
+    it("★見張りを渡すと、届くたびに知らせる（中身は同じ）", async () => {
+        const pdf = await onePagePdf()
+        stubFetch({ "/api/x": { status: 200, body: pdf } })
+        const watch = { signal: new AbortController().signal, heard: vi.fn(), stop: vi.fn() }
+        const { blob } = await fetchPdf("/api/x", {}, watch)
+        expect(new Uint8Array(await blob.arrayBuffer())).toEqual(pdf)
+        expect(watch.heard.mock.calls.length).toBeGreaterThanOrEqual(3)
+    })
+
     it("通信の失敗: 分類せず生の例外のまま（pdfErrorText が「通信エラーの可能性」を添える）", async () => {
         stubFetch({ "/api/x": "network" })
         const e = await fetchPdf("/api/x", {}).catch((x: unknown) => x)
@@ -121,7 +130,11 @@ describe("buildMergedReport（一括出力）", () => {
         })
         const r = await buildMergedReport({ soukatsuData: {}, itiranData: {}, bekkiPayloads: {}, applicableStepIds: [] })
 
-        expect(r.failedLabels).toEqual(["総括表", "点検者一覧"])
+        // ★わけも運ぶ（納品のボタンが、電波か、アプリの不具合かで、することを分けて言う）
+        expect(r.failures).toEqual([
+            { label: "総括表", name: "総括表", why: "fit" },
+            { label: "点検者一覧", name: "点検者一覧", why: "network" },
+        ])
         expect(r.fitFailures).toEqual([{ label: "総括表", items: FIT_BODY.items }])
         expect(r.shrinkWarnings).toEqual([{ label: "報告書", items: WARNINGS.items, omitted: 2 }])
         expect(r.choiceWarnings).toEqual([{ label: "報告書", items: WARNINGS.choices }])
@@ -135,5 +148,17 @@ describe("buildMergedReport（一括出力）", () => {
         await expect(
             buildMergedReport({ soukatsuData: {}, itiranData: {}, bekkiPayloads: {}, applicableStepIds: [] }),
         ).rejects.toThrow("ALL_PDF_FAILED")
+    })
+
+    it("★何も届かないままなら切り上げる。届いた分は残し、残りを「電波」とする", async () => {
+        const pdf = await onePagePdf()
+        vi.stubGlobal("fetch", (route: string, init?: RequestInit) => route === "/api/generate-pdf"
+            ? Promise.resolve(new Response(pdf, { status: 200 }))
+            : new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))))
+        const r = await buildMergedReport(
+            { soukatsuData: {}, itiranData: {}, bekkiPayloads: { shokasen: {} }, applicableStepIds: ["shokasen"] }, undefined, 50,
+        )
+        expect(r.failures.map((f) => [f.name, f.why])).toEqual([["総括表", "network"], ["点検者一覧", "network"], ["屋内消火栓設備点検票", "network"]])
+        expect((await PDFDocument.load(await r.blob.arrayBuffer())).getPageCount()).toBe(1)
     })
 })

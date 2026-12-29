@@ -1,3 +1,4 @@
+import type { SilenceWatch } from "@/lib/cut-off"
 import { pdfRequestError } from "@/lib/pdf-request-error"
 
 /**
@@ -51,14 +52,32 @@ export function parseFitWarnings(header: string | null): PdfFitWarnings | null {
     }
 }
 
-/** PDF のルートに入力を送り、PDF と警告を受け取る。失敗は上のとおり投げる。 */
-export async function fetchPdf(route: string, body: unknown): Promise<{ blob: Blob; warnings: PdfFitWarnings | null }> {
+/**
+ * PDF のルートに入力を送り、PDF と警告を受け取る。失敗は上のとおり投げる。
+ * watch … 納品のときだけ渡す。何か届くたびに知らせ、切り上げの合図で止まる（src/lib/cut-off.ts）
+ */
+export async function fetchPdf(route: string, body: unknown, watch?: SilenceWatch): Promise<{ blob: Blob; warnings: PdfFitWarnings | null }> {
     const response = await fetch(route, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        ...(watch ? { signal: watch.signal } : {}),
     })
+    watch?.heard()
     if (!response.ok) throw await pdfRequestError(response)
     const warnings = parseFitWarnings(response.headers.get("X-Fit-Warnings"))
-    return { blob: await response.blob(), warnings }
+    return { blob: watch ? await readWatched(response, watch) : await response.blob(), warnings }
+}
+
+/** 届いた分ずつ読み、そのたびに知らせる */
+async function readWatched(response: Response, watch: SilenceWatch): Promise<Blob> {
+    const reader = response.body?.getReader()
+    if (!reader) return response.blob()
+    const parts: BlobPart[] = []
+    for (;;) {
+        const { done, value } = await reader.read()
+        watch.heard()
+        if (done) return new Blob(parts, { type: response.headers.get("Content-Type") ?? "application/pdf" })
+        parts.push(value)
+    }
 }

@@ -165,7 +165,6 @@ export default async function InspectionDetailPage({ params }: { params: Promise
                         soukatsuId={id}
                         preview={finalization.preview}
                         finalized={finalization.finalized}
-                        duplicates={finalization.duplicates}
                         blockedSince={finalization.blockedSince}
                         notContracted={finalization.notContracted}
                         identityChanged={finalization.identityChanged}

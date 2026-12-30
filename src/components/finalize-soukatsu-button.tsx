@@ -12,11 +12,11 @@ import {
     finalizeBlockNotice,
     formatAmount,
     IDENTITY_CHANGED_MESSAGE,
-    type DuplicateInfo,
     type FinalizationPreview,
     type FinalizationRow,
 } from "@/lib/finalization"
 import { formatJstDateTime } from "@/lib/date-utils"
+import { fetchFinalizedSame, type FinalizedSame } from "@/lib/finalized-same"
 import { ReportChanged, ReportProblem } from "@/components/report-notice"
 import { lookForFinalization, readyToFinalize, recordFinalization, type FinalizeOutcome } from "@/lib/record-finalization"
 import { fetchReportVersion, record } from "@/lib/report-check"
@@ -36,6 +36,7 @@ import { AGAIN, CHECK_AGAIN } from "@/lib/report-words"
  *   同じ物件・同じ日・同じ種別に確定済みがあっても、正当な2回がありうる
  *   （同一敷地の別棟を午前・午後に点検した場合、総括表は2枚になる）。
  *   確認のダイアログを出し、★何と重複しているかを示したうえで業者に選ばせる。
+ *   ★相手は、確認が要ると言われたときに読む（2026-12-30・src/lib/finalized-same.ts）。読めなければ、窓を開かずにそう言う。
  *
  * ■ ★解約日を迎えた業者（業務提携規約 第26条・blockedSince）と、第1編の契約が無い口座（業者登録が無い・審査中・
  *   第4条2項・第12条1項・notContracted・K1）は確定できない
@@ -53,7 +54,6 @@ export default function FinalizeSoukatsuButton({
     soukatsuId,
     preview,
     finalized,
-    duplicates,
     blockedSince,
     notContracted = false,
     identityChanged = false,
@@ -68,7 +68,6 @@ export default function FinalizeSoukatsuButton({
     version: ReportVersion
     preview: FinalizationPreview | null
     finalized: FinalizationRow[]
-    duplicates: DuplicateInfo[]
     blockedSince: string | null
     notContracted?: boolean
     /** 確定のあとに建物名などを変えて、今の確定が無い（K2） */
@@ -77,7 +76,8 @@ export default function FinalizeSoukatsuButton({
     missingRequired?: readonly string[]
 }) {
     const [open, setOpen] = useState(false)
-    const [confirmingDup, setConfirmingDup] = useState(false)
+    /** 同じ条件で確定済みの総括表（あれば、別の点検かを聞く窓を出す） */
+    const [same, setSame] = useState<FinalizedSame[] | null>(null)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState<string | null>(null)
     /** 確定できなかった・できたか分からない・先に確定された（ボタンの下に出す） */
@@ -119,7 +119,7 @@ export default function FinalizeSoukatsuButton({
     const check = () => fetchReportVersion(soukatsuId, itiranId)
     const halt = (outcome: NonNullable<typeof halted>) => {
         setOpen(false)
-        setConfirmingDup(false)
+        setSame(null)
         setHalted(outcome)
     }
 
@@ -155,17 +155,20 @@ export default function FinalizeSoukatsuButton({
             }).abortSignal(signal)),
             onUnsure: () => setLooking(true),
         })
+        // ★確認が要るときは弾かれるのではなく、確認を求められている
+        const needsConfirm = outcome.kind === "refused" && /DUPLICATE_CONFIRM_REQUIRED/.test(outcome.message)
+        const found = needsConfirm ? await fetchFinalizedSame(supabase, soukatsuId) : null
         setBusy(false)
         setLooking(false)
+        if (typeof found === "string") return halt({ kind: "stopped", why: found })
+        if (found) {
+            setOpen(false)
+            setSame(found)
+            return
+        }
         if (outcome.kind === "finalized") return finish()
         if (outcome.kind !== "refused") return halt(outcome)
         const e = outcome
-        // ★確認が要るときは弾かれるのではなく、確認を求められている
-        if (/DUPLICATE_CONFIRM_REQUIRED/.test(e.message)) {
-            setOpen(false)
-            setConfirmingDup(true)
-            return
-        }
         // ★解約日を迎えた・契約が無い（画面を開いたあとで変わった等）。文を出し、画面を読み直して案内に替える
         if (/^(VENDOR_CANCELLED|VENDOR_NOT_CONTRACTED)/.test(e.message)) {
             setError(e.message.replace(/^(VENDOR_CANCELLED|VENDOR_NOT_CONTRACTED)\s*/, ""))
@@ -177,7 +180,7 @@ export default function FinalizeSoukatsuButton({
 
     function finish() {
         setOpen(false)
-        setConfirmingDup(false)
+        setSame(null)
         setHalted(null)
         // ★確定したことと次にやることを知らせる（2026-10-21）。以前は画面を読み直すだけで、確定のボタンが消えたことしか分からなかった
         toast.success("確定しました。PDF の出力と納品ができるようになりました")
@@ -272,7 +275,7 @@ export default function FinalizeSoukatsuButton({
                     aria-describedby={blockedByReadiness ? "finalize-readiness-note" : undefined}
                     className={`${ACTION_BUTTON} bg-brand-600 hover:bg-brand-700 text-white`}
                 >
-                    {busy && !open && !confirmingDup ? (
+                    {busy && !open && !same ? (
                         <><Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />確かめています…</>
                     ) : "この点検を確定する"}
                 </Button>
@@ -390,12 +393,12 @@ export default function FinalizeSoukatsuButton({
             )}
 
             {/* ---- 重複の確認（★自動で弾かない。何と重複しているかを示す） ---- */}
-            {confirmingDup && (
+            {same && (
                 <div
                     className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
                     role="dialog"
                     aria-modal="true"
-                    onClick={() => !busy && setConfirmingDup(false)}
+                    onClick={() => !busy && setSame(null)}
                 >
                     {/* ★高さは画面まで・中身はスクロール（#24）。設備が多いと「確定する」が画面の外に出て、
                          スクロールもできず押せなかった（2026-10-05・高さ 417px の画面で 23 項目・17 項目とも） */}
@@ -416,7 +419,7 @@ export default function FinalizeSoukatsuButton({
 
                         {/* ★何と重複しているかを示す */}
                         <ul className="mt-3 space-y-2">
-                            {duplicates.map((d) => (
+                            {same.map((d) => (
                                 <li
                                     key={d.soukatsu_id}
                                     className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm"
@@ -446,7 +449,7 @@ export default function FinalizeSoukatsuButton({
                             <Button
                                 variant="outline"
                                 disabled={busy}
-                                onClick={() => setConfirmingDup(false)}
+                                onClick={() => setSame(null)}
                                 className={ACTION_ROW_SECONDARY}
                             >
                                 やめておく

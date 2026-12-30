@@ -298,7 +298,6 @@ export default async function OutputPage({
                                 soukatsuId={id}
                                 preview={finalization.preview}
                                 finalized={finalization.finalized}
-                                duplicates={finalization.duplicates}
                                 blockedSince={finalization.blockedSince}
                                 notContracted={finalization.notContracted}
                                 identityChanged={finalization.identityChanged}

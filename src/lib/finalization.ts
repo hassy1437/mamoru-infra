@@ -44,16 +44,6 @@ function isMissingFunction(err: { code?: string; message?: string } | null): boo
     return /Could not find the function|does not exist/i.test(err.message ?? "")
 }
 
-/** 重複している相手（★「別の点検ですか」と聞く以上、何と比べているかを示す） */
-export type DuplicateInfo = {
-    soukatsu_id: string
-    building_name: string | null
-    inspection_date: string | null
-    inspection_type: string | null
-    finalized_at: string
-    equipment_codes: string[]
-}
-
 export type FinalizationState =
     /**
      * ★available:false は「確定の仕組みが使えない」。理由を2つに分けて残す。
@@ -67,7 +57,6 @@ export type FinalizationState =
           available: true
           preview: FinalizationPreview | null
           finalized: FinalizationRow[]
-          duplicates: DuplicateInfo[]
           /** 解約日を迎えた業者なら解約日（YYYY-MM-DD）。迎えていなければ・判定できなければ null（loadFinalizeBlockedSince） */
           blockedSince: string | null
           /** 第1編の契約が無い（業者登録が無い・審査中）なら true。判定できなければ false（loadFinalizeNotContracted） */
@@ -158,41 +147,10 @@ export async function loadFinalizationState(
         return { available: false, reason: "error" }
     }
 
-    // ★重複の相手を引く。preview.duplicate_of は「確定行の id」なので、
-    //   そこから総括表まで辿らないと「何と重複しているか」を示せない。
-    let duplicates: DuplicateInfo[] = []
-    if (preview?.duplicate_of?.length) {
-        const { data: dups, error: dErr } = await supabase
-            .from("soukatsu_finalizations")
-            .select("soukatsu_id, acted_at, equipment_codes")
-            .in("id", preview.duplicate_of)
-        if (dErr) console.error("[loadFinalizationState] duplicates select failed:", dErr)
-        const ids = [...new Set((dups ?? []).map((d) => d.soukatsu_id as string))]
-        const { data: souks } = ids.length
-            ? await supabase
-                  .from("inspection_soukatsu")
-                  .select("id, building_name, inspection_date, inspection_type")
-                  .in("id", ids)
-            : { data: [] as { id: string; building_name: string | null; inspection_date: string | null; inspection_type: string | null }[] }
-        const byId = new Map((souks ?? []).map((x) => [x.id as string, x]))
-        duplicates = (dups ?? []).map((d) => {
-            const s2 = byId.get(d.soukatsu_id as string)
-            return {
-                soukatsu_id: d.soukatsu_id as string,
-                building_name: s2?.building_name ?? null,
-                inspection_date: s2?.inspection_date ?? null,
-                inspection_type: s2?.inspection_type ?? null,
-                finalized_at: d.acted_at as string,
-                equipment_codes: (d.equipment_codes as string[]) ?? [],
-            }
-        })
-    }
-
     return {
         available: true,
         preview: preview ?? null,
         finalized: ((rows ?? []) as unknown as FinalizationRow[]),
-        duplicates,
         blockedSince: await loadFinalizeBlockedSince(supabase),
         notContracted: await loadFinalizeNotContracted(supabase),
         identityChanged: await loadIdentityChanged(supabase, soukatsuId),

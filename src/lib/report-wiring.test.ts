@@ -38,6 +38,7 @@ const RULES: [string, string, (src: string) => boolean, [string, string]][] = [
     ["確定: 金額を見せる前に確かめる", FINALIZE, (s) => count(s, "setOpen(true)") === 1 && s.includes("if (Array.isArray(ready)) setOpen(true)") && s.includes("onClick={show}"), ["onClick={show}", "onClick={() => setOpen(true)}"]],
     ["確定: 記録は recordFinalization からだけ送る", FINALIZE, (s) => count(s, '"finalize_soukatsu"') === 1 && /await recordFinalization\(version, \{\s*check,\s*send: \(\) => record\(\(signal\) => supabase\.rpc\("finalize_soukatsu"/.test(s), ["send: () => record((signal) =>", "send: () => ((signal: AbortSignal) =>"]],
     ["確定: できたか分からない間は、確定のボタンを出さない", FINALIZE, (s) => /\{halted\?\.kind === "unknown" \? \([\s\S]{0,700}lookAgain\(halted\.before\)[\s\S]{0,700}\) : \(\s*<Button\s+onClick=\{show\}/.test(s), ['{halted?.kind === "unknown" ? (', "{false ? ("]],
+    ["確定: 何と重なっているかが読めなければ、確認の窓を開かない", FINALIZE, (s) => count(s, "setSame(found)") === 1 && before(s, 'if (typeof found === "string") return halt({ kind: "stopped", why: found })', "setSame(found)"), ['if (typeof found === "string") return halt({ kind: "stopped", why: found })', ""]],
     ["結果出力の画面: 3 つのボタンに、同じ版を渡す", OUTPUT, (s) => count(s, "version={version}") === 3, ["version={version}", ""]],
     ["結果出力の画面: 版は、画面が読んだものから作る", OUTPUT, (s) => /reportVersion\(\{\s*soukatsu,\s*itiran,\s*property,\s*forms: savedAt,/.test(s), ["forms: savedAt,", "forms: {},"]],
     ["結果出力の画面: 金額は総括表のあとに読む", OUTPUT, (s) => before(s, '.from("inspection_soukatsu")', "await loadFinalizationState("), ['.from("inspection_soukatsu")', ""]],

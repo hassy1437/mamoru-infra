@@ -34,7 +34,7 @@ async function load(src) {
 }
 
 const ROW = { id: "f1", acted_at: "2026-10-01T00:00:00Z", actor_id: "u", equipment_codes: ["a"], billable_codes: ["a"], unit_price_yen: 500, duplicate_confirmed: false }
-const ok = (over = {}) => ({ available: true, preview: null, finalized: [], duplicates: [], blockedSince: null, notContracted: false, identityChanged: false, ...over })
+const ok = (over = {}) => ({ available: true, preview: null, finalized: [], blockedSince: null, notContracted: false, identityChanged: false, ...over })
 const CASES = [
     ["確定できて未確定", ok(), true],
     ["確定済み", ok({ finalized: [ROW] }), false],

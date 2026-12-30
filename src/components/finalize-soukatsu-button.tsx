@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { MATCHING_VENDOR_HOME_URL } from "@/lib/matching-site"
 import { useRouter } from "next/navigation"
@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button"
 import { ACTION_BUTTON, ACTION_ROW, ACTION_ROW_SECONDARY } from "@/lib/action-button"
 import { createClient } from "@/lib/supabase/client"
 import {
+    addedFeeNote,
+    addedGateMessage,
     finalizeBlockNotice,
     formatAmount,
     IDENTITY_CHANGED_MESSAGE,
@@ -48,12 +50,18 @@ import { AGAIN, CHECK_AGAIN } from "@/lib/report-words"
  *   （判定できないときは止めない・src/lib/finalization.ts）。何が空か・どこで直すかは上の「確定前の確認」が出す。
  *
  * ■ ★金額を見せる前と、確定する前に、いちばん新しい中身かを確かめる（2026-12-29・src/lib/record-finalization.ts）
+ *   ★確定するときも、見せた設備を一緒に送る。押すまでの間に変わっていれば DB が止める（finalize_as_shown）。
  *   返事が切れたら「失敗」と言わず、確定の記録を見る。以前は英語のエラーが出て、もう一度押すと 2 回目の確定になっていた。
+ *
+ * ■ ★確定したあとに設備を足したら、増えた分を確定する（added・2026-12-30）
+ *   窓も記録のしかたも、はじめの確定と同じ。かかるのは増えた分だけ（計算は DB）。済むまで PDF と納品は待ってもらう
  */
 export default function FinalizeSoukatsuButton({
     soukatsuId,
     preview,
     finalized,
+    added = [],
+    delivered = false,
     blockedSince,
     notContracted = false,
     identityChanged = false,
@@ -68,6 +76,10 @@ export default function FinalizeSoukatsuButton({
     version: ReportVersion
     preview: FinalizationPreview | null
     finalized: FinalizationRow[]
+    /** 確定したあとに足して、まだ確定していない設備（addedAfterFinalize） */
+    added?: readonly string[]
+    /** この報告書を納品してある（増えた分を確定したあと、納品し直してもらう） */
+    delivered?: boolean
     blockedSince: string | null
     notContracted?: boolean
     /** 確定のあとに建物名などを変えて、今の確定が無い（K2） */
@@ -149,8 +161,9 @@ export default function FinalizeSoukatsuButton({
         const supabase = createClient()
         const outcome = await recordFinalization(version, {
             check,
-            send: () => record((signal) => supabase.rpc("finalize_soukatsu", {
+            send: () => record((signal) => supabase.rpc("finalize_as_shown", {
                 p_soukatsu_id: soukatsuId,
+                p_shown_codes: preview?.billable_codes ?? [],
                 p_duplicate_confirmed: duplicateConfirmed,
             }).abortSignal(signal)),
             onUnsure: () => setLooking(true),
@@ -169,6 +182,8 @@ export default function FinalizeSoukatsuButton({
         if (outcome.kind === "finalized") return finish()
         if (outcome.kind !== "refused") return halt(outcome)
         const e = outcome
+        // ★押すまでの間に設備が変わった（確かめたあとの、わずかな間）。見せた金額と違うので、確かめで見つけたときと同じ知らせを出す
+        if (/^EQUIPMENT_CHANGED/.test(e.message)) return halt({ kind: "changed", names: ["総括表"], taken: false })
         // ★解約日を迎えた・契約が無い（画面を開いたあとで変わった等）。文を出し、画面を読み直して案内に替える
         if (/^(VENDOR_CANCELLED|VENDOR_NOT_CONTRACTED)/.test(e.message)) {
             setError(e.message.replace(/^(VENDOR_CANCELLED|VENDOR_NOT_CONTRACTED)\s*/, ""))
@@ -188,6 +203,7 @@ export default function FinalizeSoukatsuButton({
     }
 
     // ---- 確定済みの表示 ----
+    let card: ReactNode = null
     if (alreadyFinalized) {
         const total = finalized.reduce(
             (a, f) => a + (f.billable_codes?.length ?? 0) * (f.unit_price_yen ?? 0),
@@ -195,8 +211,7 @@ export default function FinalizeSoukatsuButton({
         )
         const items = finalized.reduce((a, f) => a + (f.billable_codes?.length ?? 0), 0)
         const last = finalized[finalized.length - 1]
-        return (
-            <div className="space-y-3">
+        card = (
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
                 <p className="flex items-center gap-2 font-bold text-emerald-800">
                     <CheckCircle2 className="h-4 w-4" />
@@ -222,17 +237,24 @@ export default function FinalizeSoukatsuButton({
                 <p className="mt-3 flex items-start gap-2 rounded border border-emerald-200 bg-white px-3 py-2 text-xs leading-relaxed text-slate-700">
                     <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
                     <span>
-                        確定はご自身では取り消せません。誤って確定した場合は運営までご連絡ください
-                        （設備を追加して確定し直した場合は、増えた分のみが課金対象になります）。
+                        確定はご自身では取り消せません。誤って確定した場合は運営までご連絡ください。<span className="block">設備を足したときは、増えた分だけ利用料がかかります。</span>
                     </span>
                 </p>
-            </div>
-            {blockedNotice}
             </div>
         )
     }
 
-    if (blockedNotice) return blockedNotice
+    if (blockedNotice || (alreadyFinalized && added.length === 0)) {
+        return (
+            <div className="space-y-3">
+                {card}
+                {blockedNotice && added.length > 0 && (
+                    <p role="note" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">{addedGateMessage(added, true)}</p>
+                )}
+                {blockedNotice}
+            </div>
+        )
+    }
 
     if (!preview) return null
 
@@ -244,7 +266,7 @@ export default function FinalizeSoukatsuButton({
         <><Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />{looking ? "確定できたか確かめています" : "確定中…"}</>
     )
 
-    return (
+    const main = (
         <>
             {/* ★確定のあとに建物名などを変えた（K2）。ボタンは出す＝別の点検として確定し直せる */}
             {identityChanged && (
@@ -273,11 +295,11 @@ export default function FinalizeSoukatsuButton({
                     disabled={blockedByReadiness || busy}
                     aria-busy={busy}
                     aria-describedby={blockedByReadiness ? "finalize-readiness-note" : undefined}
-                    className={`${ACTION_BUTTON} bg-brand-600 hover:bg-brand-700 text-white`}
+                    className={`${ACTION_BUTTON} ${added.length > 0 ? "bg-cta-600 hover:bg-cta-700" : "bg-brand-600 hover:bg-brand-700"} text-white`}
                 >
                     {busy && !open && !same ? (
                         <><Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />確かめています…</>
-                    ) : "この点検を確定する"}
+                    ) : added.length > 0 ? "増えた分を確定する" : "この点検を確定する"}
                 </Button>
             )}
             {halted?.kind === "stopped" && (
@@ -314,7 +336,7 @@ export default function FinalizeSoukatsuButton({
                         className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <h3 className="text-lg font-bold text-slate-900">点検を確定します</h3>
+                        <h3 className="text-lg font-bold text-slate-900">{added.length > 0 ? "増えた分を確定します" : "点検を確定します"}</h3>
 
                         <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
                             <p className="text-sm font-bold text-slate-800">
@@ -467,5 +489,22 @@ export default function FinalizeSoukatsuButton({
                 </div>
             )}
         </>
+    )
+    if (added.length === 0) return main
+
+    // ---- 増えた分の確定 ----
+    return (
+        <div className="space-y-3">
+            {/* ★結果出力では、増えた分だけを出す（確定済みの欄は総括表の画面） */}
+            {itiranId === null && card}
+            <div role="note" className="space-y-3 rounded-xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-950">
+                <p className="text-lg font-bold leading-snug">{added.join("・")}の分は、<span className="inline-block">まだ確定していません</span></p>
+                <p className="text-base leading-relaxed">
+                    {addedFeeNote(billable, preview.amount_yen)}
+                    {delivered && <span className="block">納品してある報告書は、変わりません。確定したあとに、納品し直してください。</span>}
+                </p>
+                {main}
+            </div>
+        </div>
     )
 }

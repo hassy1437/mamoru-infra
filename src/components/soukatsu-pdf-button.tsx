@@ -53,7 +53,7 @@ export default function SoukatsuPdfButton({
                 総括表PDF出力
             </Button>
             {/* ★ボタンは消さずに案内を出す。消すと「なぜ無いのか」が分からない。 */}
-            {gateMsg && (
+            {!canDownload && gateMsg && (
                 <p className="mt-2 max-w-md rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
                     {gateMsg}
                 </p>

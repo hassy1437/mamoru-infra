@@ -3,6 +3,8 @@ import { notFound } from "next/navigation"
 import ShokakiBekki1Form from "@/components/shokaki-bekki1-form"
 import { hasItiranInputStep, type ItiranInputStepId } from "@/lib/itiran-input-flow"
 import ItiranFormNav, { ItiranFormNavBottom, nextFormOf } from "@/components/itiran-form-nav"
+import FormNotInReport from "@/components/form-not-in-report"
+import { equipmentNames } from "@/lib/soukatsu-equipment"
 import { bekkiInspectorInitial } from "@/lib/inspector-helpers"
 import { bekkiWitnessFromSoukatsu } from "@/lib/bekki-witness"
 
@@ -34,13 +36,14 @@ export default async function ShokakiBekki1Page({
     const { data: property } = soukatsu.property_id
         ? await supabase
             .from("properties")
-            .select("equipment_types, fire_manager_name")
+            .select("fire_manager_name")
             .eq("id", soukatsu.property_id)
             .single()
-        : { data: null as { equipment_types: unknown; fire_manager_name: string | null } | null }
+        : { data: null as { fire_manager_name: string | null } | null }
 
-    if (!hasItiranInputStep(CURRENT_STEP_ID, property?.equipment_types)) {
-        return notFound()
+    const equipmentTypes = equipmentNames(soukatsu.equipment_results)
+    if (!hasItiranInputStep(CURRENT_STEP_ID, equipmentTypes)) {
+        return <FormNotInReport soukatsuId={id} itiranId={itiranId} stepId={CURRENT_STEP_ID} />
     }
 
 
@@ -60,7 +63,7 @@ export default async function ShokakiBekki1Page({
                     soukatsuId={id}
                     itiranId={itiranId}
                     currentStepId={CURRENT_STEP_ID}
-                    equipmentTypes={property?.equipment_types}
+                    equipmentTypes={equipmentTypes}
                 />
 
                 <ShokakiBekki1Form
@@ -81,7 +84,7 @@ export default async function ShokakiBekki1Page({
                     propertyId={soukatsu.property_id}
                     savedPayload={(saved?.payload as Record<string, unknown> | null) ?? null}
                     savedUpdatedAt={saved?.updated_at ?? null}
-                    next={nextFormOf(id, itiranId, CURRENT_STEP_ID, property?.equipment_types)}
+                    next={nextFormOf(id, itiranId, CURRENT_STEP_ID, equipmentTypes)}
                 />
                 {/* いちばん下にも「次へ」（録音 102） */}
                 <ItiranFormNavBottom
@@ -89,7 +92,7 @@ export default async function ShokakiBekki1Page({
                     soukatsuId={id}
                     itiranId={itiranId}
                     currentStepId={CURRENT_STEP_ID}
-                    equipmentTypes={property?.equipment_types}
+                    equipmentTypes={equipmentTypes}
                 />
             </div>
         </main>

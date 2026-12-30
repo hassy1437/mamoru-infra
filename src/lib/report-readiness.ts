@@ -39,7 +39,7 @@ export type ReadinessLevel = "required" | "warning"
 /** 直す画面（リンクは readinessFixHref で作る） */
 export type ReadinessFix =
     | { kind: "soukatsu"; anchor?: string }
-    | { kind: "property" }
+    | { kind: "equipment" }
     | { kind: "itiran" }
     | { kind: "bekki"; stepId: string }
 
@@ -222,10 +222,9 @@ export function checkReportReadiness(input: ReadinessInput): ReportReadiness {
         level: "required",
         label: "点検した設備（1 つ以上）",
         ok: equipmentOk,
-        // ★総括表の編集では設備を足せない（設備名は作成画面で決めたまま・soukatsu-edit-form.tsx）
-        message: equipmentOk ? "" : "点検結果に設備が 1 つもありません。物件に設備を登録してから、総括表を作り直してください（総括表の編集では設備を足せません）",
+        message: equipmentOk ? "" : "設備が 1 つもありません。点検票の一覧の「設備を足す・外す」で足してください（一覧は、点検者一覧表を入れると出ます）",
         details: [],
-        fix: text(s.property_id) ? { kind: "property" } : null,
+        fix: { kind: "equipment" },
     })
 
     const warnings: ReadinessItem[] = []
@@ -312,17 +311,17 @@ export function readinessBoxTitle(mode: "finalize" | "review"): string {
     return mode === "finalize" ? "確定前の確認" : "出力前の確認"
 }
 
-/** 直す画面のリンク。★作れないとき（点検者一覧がまだ無い・物件が無い）は null */
+/** 直す画面のリンク。★作れないとき（点検者一覧がまだ無い）は null */
 export function readinessFixHref(
     fix: ReadinessFix | null,
-    ctx: { soukatsuId: string; itiranId?: string | null; propertyId?: string | null },
+    ctx: { soukatsuId: string; itiranId?: string | null },
 ): string | null {
     if (!fix) return null
     switch (fix.kind) {
         case "soukatsu":
             return `/inspection/${ctx.soukatsuId}/edit${fix.anchor ? `#${fix.anchor}` : ""}`
-        case "property":
-            return ctx.propertyId ? `/properties/${ctx.propertyId}/edit` : null
+        case "equipment":
+            return ctx.itiranId ? `/inspection/${ctx.soukatsuId}/itiran/${ctx.itiranId}` : null
         case "itiran":
             return ctx.itiranId ? `/inspection/${ctx.soukatsuId}/itiran/${ctx.itiranId}/edit` : null
         case "bekki":

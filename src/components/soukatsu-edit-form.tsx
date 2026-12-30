@@ -30,6 +30,7 @@ import { EquipmentDetailInputs, EquipmentResultButtons, WitnessFillAll } from "@
 import { SoukatsuCoverInputs } from "@/components/soukatsu-cover-inputs"
 import { coverFieldsForSave } from "@/lib/soukatsu-cover"
 import { EDIT_AFTER_FINALIZE_NOTICE } from "@/lib/finalization"
+import { writeOnLatest } from "@/lib/write-on-latest"
 
 // 編集対象の soukatsu 行（必要な列を緩く受ける）。プリフィル元＝この soukatsu 自身。
 type SoukatsuRow = Record<string, unknown> & { id: string }
@@ -107,45 +108,53 @@ export default function SoukatsuEditForm({ soukatsu, isDelivered, isFinalized }:
         setLoading(true)
         setError(null)
         try {
-            // ★点検結果は DB の最新に「判定（指摘なし⇄要改善）・不良内容・措置内容・立会者」だけを重ねる（設備名は DB のまま）。
-            //   読めなければ点検結果は書かない（null）。
-            let mergedResults: SoukatsuEquipmentItem[] | null = null
-            if (details.length > 0) {
-                const { data: current, error: readError } = await supabase
-                    .from("inspection_soukatsu")
-                    .select("equipment_results")
-                    .eq("id", soukatsu.id)
-                    .single()
-                if (readError) throw readError
-                mergedResults = mergeEquipmentDetails(current?.equipment_results, details)
-            }
             // ★部分更新: 編集項目「だけ」を送る。cloned_* / id / created_at / user_id は
-            //   update object に含めない＝複製由来を絶対に上書きしない。updated_at はトリガ任せ。
-            const { error: updateError } = await supabase
-                .from("inspection_soukatsu")
-                .update({
-                    inspection_date: inspectionDate,
-                    inspection_type: inspectionType,
-                    inspection_period_start: periodStart || null,
-                    inspection_period_end: periodEnd || null,
-                    notifier_address: notifierAddress,
-                    notifier_name: notifierName,
-                    notifier_phone: notifierPhone || null,
-                    building_address: buildingAddress,
-                    building_name: buildingName,
-                    building_usage: buildingUsage,
-                    building_structure: buildingStructure || null,
-                    floor_above: floorAbove ? parseInt(floorAbove) : null,
-                    floor_below: floorBelow ? parseInt(floorBelow) : null,
-                    total_floor_area: totalFloorArea ? parseFloat(totalFloorArea) : null,
-                    overall_judgment: overallJudgment || null,
-                    notes: notes || null,
-                    ...coverFieldsForSave(reportDate, fireDepartmentName),
-                    ...(mergedResults ? { equipment_results: mergedResults } : {}),
-                })
-                .eq("id", soukatsu.id)
-
-            if (updateError) throw updateError
+            //   含めない＝複製由来を絶対に上書きしない。updated_at はトリガ任せ。
+            const fields = {
+                inspection_date: inspectionDate,
+                inspection_type: inspectionType,
+                inspection_period_start: periodStart || null,
+                inspection_period_end: periodEnd || null,
+                notifier_address: notifierAddress,
+                notifier_name: notifierName,
+                notifier_phone: notifierPhone || null,
+                building_address: buildingAddress,
+                building_name: buildingName,
+                building_usage: buildingUsage,
+                building_structure: buildingStructure || null,
+                floor_above: floorAbove ? parseInt(floorAbove) : null,
+                floor_below: floorBelow ? parseInt(floorBelow) : null,
+                total_floor_area: totalFloorArea ? parseFloat(totalFloorArea) : null,
+                overall_judgment: overallJudgment || null,
+                notes: notes || null,
+                ...coverFieldsForSave(reportDate, fireDepartmentName),
+            }
+            // ★点検結果は DB の最新に「判定（指摘なし⇄要改善）・不良内容・措置内容・立会者」だけを重ねる（設備名は DB のまま）。
+            //   読めなければ何も書かない。★設備の足し外しは、点検票の一覧の「設備を足す・外す」
+            await writeOnLatest(
+                async () => {
+                    const { data, error: readError } = await supabase
+                        .from("inspection_soukatsu")
+                        .select("equipment_results, updated_at")
+                        .eq("id", soukatsu.id)
+                        .single()
+                    if (readError) throw readError
+                    return data
+                },
+                async (current) => {
+                    const { data, error: updateError } = await supabase
+                        .from("inspection_soukatsu")
+                        .update({
+                            ...fields,
+                            ...(details.length > 0 ? { equipment_results: mergeEquipmentDetails(current.equipment_results, details) } : {}),
+                        })
+                        .eq("id", soukatsu.id)
+                        .eq("updated_at", current.updated_at)
+                        .select("id")
+                    if (updateError) throw updateError
+                    return data.length
+                },
+            )
 
             markClean()
             toast.success("総括表を更新しました")

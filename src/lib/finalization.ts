@@ -37,6 +37,14 @@ export type FinalizationRow = {
     duplicate_confirmed: boolean
 }
 
+/** 設備ごとの確定の状態（マッチング側の equipment_status・20261231235930。決まりは DB の 1 か所） */
+export type EquipmentStatus = {
+    /** まだ確定していない設備（確定が無ければ全部） */
+    unfinalized: string[]
+    /** いま設備を足せるか（確定した報告書は、足した分を確定できる業者だけ） */
+    addable: boolean
+}
+
 /** 関数そのものが無い＝マイグレーション未適用 */
 function isMissingFunction(err: { code?: string; message?: string } | null): boolean {
     if (!err) return false
@@ -66,6 +74,8 @@ export type FinalizationState =
            * （K2・マッチング側 20261108090000）。判定できなければ false。
            */
           identityChanged: boolean
+          /** 設備ごとの確定の状態。★読めなければ null（「設備を足す・外す」を出さない） */
+          equipment: EquipmentStatus | null
       }
 
 /** 確定のあとに建物名などを変えたか（K2）。★判定できない（関数が無い＝未適用・失敗）ときは false */
@@ -116,6 +126,16 @@ async function loadFinalizeBlockedSince(supabase: AppSupabaseClient): Promise<st
     return typeof data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data) ? data : null
 }
 
+/** equipment_status の返事を読む（画面とブラウザの両方が使う）。読めなければ null */
+export function readEquipmentStatus(reply: { data: unknown; error: { code?: string; message?: string } | null }): EquipmentStatus | null {
+    if (reply.error) {
+        if (!isMissingFunction(reply.error)) console.error("[readEquipmentStatus] equipment_status failed:", reply.error)
+        return null
+    }
+    const row = (Array.isArray(reply.data) ? reply.data[0] : reply.data) as Partial<EquipmentStatus> | null | undefined
+    return Array.isArray(row?.unfinalized) ? { unfinalized: row.unfinalized, addable: row.addable === true } : null
+}
+
 /**
  * 確定の状態を読む。★未適用なら { available: false } を返し、画面は導線を出さない。
  */
@@ -147,15 +167,26 @@ export async function loadFinalizationState(
         return { available: false, reason: "error" }
     }
 
+    const [blockedSince, notContracted, identityChanged, equipment] = await Promise.all([
+        loadFinalizeBlockedSince(supabase),
+        loadFinalizeNotContracted(supabase),
+        loadIdentityChanged(supabase, soukatsuId),
+        supabase.rpc("equipment_status", { p_soukatsu_id: soukatsuId }).then(readEquipmentStatus),
+    ])
     return {
         available: true,
         preview: preview ?? null,
         finalized: ((rows ?? []) as unknown as FinalizationRow[]),
-        blockedSince: await loadFinalizeBlockedSince(supabase),
-        notContracted: await loadFinalizeNotContracted(supabase),
-        identityChanged: await loadIdentityChanged(supabase, soukatsuId),
+        blockedSince,
+        notContracted,
+        identityChanged,
+        equipment,
     }
 }
+
+/** 確定したあとに足して、まだ確定していない設備（確定が無い・読めなかったときは空） */
+export const addedAfterFinalize = (state: FinalizationState): string[] =>
+    state.available && state.finalized.length > 0 ? (state.equipment?.unfinalized ?? []) : []
 
 /** 2026-11-30 → 2026年11月30日 */
 function formatJaDate(isoDate: string): string {
@@ -205,14 +236,32 @@ export function finalizeBlockNotice(blockedSince: string | null, notContracted: 
 }
 
 /**
- * ★確定していない報告書で、確定もできないとき（解約日を迎えた・契約が無い）の案内（PDF・納品のボタンが使う）。それ以外は null。
- *   「確定してから」と案内すると、できないことを求めることになる。
+ * 確定したあとに足した設備が残っているときの案内（PDF・納品のボタンが使う）。
+ * @param blocked … いま確定できない（解約日を迎えた・契約が無い）。★「確定してください」と、できないことを求めない
+ */
+export function addedGateMessage(added: readonly string[], blocked: boolean): string {
+    const names = added.join("・")
+    return blocked
+        ? `${names}は、いまは確定できません。点検票の一覧の「設備を足す・外す」で外すと、PDF の出力と納品ができます。`
+        : `${names}が、まだ確定していません。先に「結果出力」の「増えた分を確定する」を押してください。`
+}
+
+const addedGate = (state: FinalizationState): string | null => {
+    const added = addedAfterFinalize(state)
+    return state.available && added.length > 0
+        ? addedGateMessage(added, finalizeBlockNotice(state.blockedSince, state.notContracted) !== null)
+        : null
+}
+
+/**
+ * ★まだ確定していない報告書で、「確定してから」と案内できないとき（解約日を迎えた・契約が無い・あとから設備を足した）の案内
+ *   （納品のボタンが使う）。それ以外は null。できないことを求めない。
  */
 export function finalizeBlockedGateMessage(state: FinalizationState): string | null {
     if (state.available && state.finalized.length === 0) {
         return finalizeBlockNotice(state.blockedSince, state.notContracted)
     }
-    return null
+    return addedGate(state)
 }
 
 /**
@@ -230,18 +279,22 @@ export const FINALIZE_ON_OUTPUT_NOTE =
 
 export function needsFinalizeOnOutput(state: FinalizationState): state is Extract<FinalizationState, { available: true }> {
     if (!state.available) return false
-    return state.finalized.length === 0 && finalizeBlockNotice(state.blockedSince, state.notContracted) === null
+    return (state.finalized.length === 0 || addedAfterFinalize(state).length > 0) && finalizeBlockNotice(state.blockedSince, state.notContracted) === null
 }
+
+/** あとから足した設備の分の箱に出す文（金額は、押した先の窓でも出る）。★0 円もはっきり書く（返金なしで取り消された分の確定し直し） */
+export const addedFeeNote = (count: number, amountYen: number): string =>
+    `${amountYen > 0 ? `足した ${count} 項目だけ、利用料がかかります（${formatAmount(amountYen)}・税抜）。` : "利用料は増えません。"}確定すると、PDF と納品ができます。`
 
 /**
  * 結果出力の画面で、確定したあとに出す文（定期テスト第11回の 80・2026-11-16）。
  *   以前は「まだ確定していません」の箱が消えるだけで、はじめての人は確定できたかが分からなかった
  *   （総括表の確認の画面には「確定済み・最終確定・確定した回数」が出る）。
- *   ★確定が 1 回も無い・判定できないときは null（何も出さない）
+ *   ★確定が 1 回も無い・判定できない・足した設備がまだ残っているときは null（何も出さない）
  *   ★日時の書き方（formatJstDateTime）は呼ぶ側が渡す。このファイルは検査のスクリプトが単体で読み込むので、実行時の import を足さない
  */
 export function finalizedNoticeText(state: FinalizationState, formatAt: (at: string) => string): string | null {
-    if (!state.available || state.finalized.length === 0) return null
+    if (!state.available || state.finalized.length === 0 || addedAfterFinalize(state).length > 0) return null
     const n = state.finalized.length
     // ★並びに頼らず、いちばん新しい確定の日時を出す
     const latest = state.finalized.reduce((a, f) => (Date.parse(f.acted_at) > Date.parse(a.acted_at) ? f : a))
@@ -268,8 +321,8 @@ export function formatAmount(yen: number): string {
  *   ★確定しようがないのに PDF が出せない ―― 本番が止まる。
  *   ＝ 判定できないときは必ず通す。
  *
- *   通す:  available:false（missing も error も）／確定済みが1件以上
- *   止める: available:true かつ 確定が0件（＝確定できる状態なのに、していない）
+ *   通す:  available:false（missing も error も）／確定済みが1件以上で、足した設備が残っていない
+ *   止める: available:true かつ 確定が0件（＝確定できる状態なのに、していない）／確定したあとに足した設備がまだ
  *
  * ■ ★「判定できない」と「確定していない」の区別
  *   前者は available:false、後者は available:true && finalized.length===0。
@@ -277,7 +330,7 @@ export function formatAmount(yen: number): string {
  */
 export function canDownloadPdf(state: FinalizationState): boolean {
     if (!state.available) return true // ★fail-open
-    return state.finalized.length > 0
+    return state.finalized.length > 0 && addedAfterFinalize(state).length === 0
 }
 
 /**

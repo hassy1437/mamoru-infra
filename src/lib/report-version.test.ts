@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { changedNames, deliveredSince, finalizedSince, formName, reportVersion, type ReportVersion } from "@/lib/report-version"
 
-const property = { equipment_types: ["消火器"], fire_manager_name: "山田", withdrawn_at: null }
+const property = { fire_manager_name: "山田", withdrawn_at: null }
 const make = (over: Partial<Parameters<typeof reportVersion>[0]> = {}): ReportVersion => reportVersion({
     soukatsu: { updated_at: "s1" },
     itiran: { updated_at: "i1" },
@@ -21,7 +21,6 @@ describe("changedNames（画面を開いたあとに直されたもの）", () =
         ["総括表", { soukatsu: { updated_at: "s2" } }],
         ["点検者一覧表", { itiran: { updated_at: "i2" } }],
         ["物件の登録内容", { property: { ...property, fire_manager_name: "佐藤" } }],
-        ["物件の登録内容", { property: { ...property, equipment_types: ["消火器", "誘導灯"] } }],
         ["消火器点検票", { forms: { shokaki: "f2", shokasen: null } }],
         ["屋内消火栓設備点検票", { forms: { shokaki: "f1", shokasen: "はじめて書いた" } }],
     ] as const)("%s だけが変わったら、それだけを言う", (name, over) => {
@@ -33,13 +32,14 @@ describe("changedNames（画面を開いたあとに直されたもの）", () =
     })
 
     it("★報告書に出ない直し（物件のほかの列）では止めない", () => {
-        const moved = { ...property, latitude: 1, updated_at: "p2" }
+        // ★物件の設備も報告書には出ない（出るのは総括表の設備）
+        const moved = { ...property, latitude: 1, updated_at: "p2", equipment_types: ["消火器", "誘導灯"] }
         expect(changedNames(make(), make({ property: moved }))).toEqual([])
     })
 
     it("★設備を足した・外した分は、点検票の名前では言わない", () => {
-        const now = make({ property: { ...property, equipment_types: [] }, forms: { shokaki: "f1" } })
-        expect(changedNames(make(), now)).toEqual(["物件の登録内容"])
+        const now = make({ soukatsu: { updated_at: "s2" }, forms: { shokaki: "f1" } })
+        expect(changedNames(make(), now)).toEqual(["総括表"])
     })
 
     it("納品・確定が増えただけなら、直されたとは言わない", () => {

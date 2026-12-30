@@ -163,12 +163,17 @@ describe("次に押す大きいボタン", () => {
     })
     it("送り方: ぶつかったもの・版の記録が無い控え・そのほか", () => {
         const map = new Map([["shokaki", here({ unsent: true, kept: true, clash: true })], ["shokasen", here({ unsent: true, kept: true })], ["foam", here({ unsent: true })]] as const)
-        expect(howToSend(map, ["shokaki", "shokasen", "foam"]).map((f) => f.how)).toEqual(["choose", "wait", "open"])
+        const ids = ["shokaki", "shokasen", "foam"] as const
+        const steps = ids.map((stepId) => ({ stepId }))
+        expect(howToSend(map, ids, steps).map((f) => f.how)).toEqual(["choose", "wait", "open"])
+        // ★この点検から外した設備は開けない。開かないと送れないものは、次へ進むのを止めない
+        expect(howToSend(map, ids, []).map((f) => f.how)).toEqual(["out", "wait", "out"])
+        expect(nextStep([done], howToSend(map, ["shokaki", "foam"], []), LINKS)).toMatchObject({ href: LINKS.output, complete: true })
     })
     it("★一覧に無い設備の点検票でも、送れていないうちは「結果出力へ」と言わない", () => {
         const map = new Map([["shokasen", here({ unsent: true, kept: true })]] as const)
         const forms = unsentForms(map, [step({ ready: true, updatedAt: T(1) })])
         expect(forms).toEqual(["shokasen"])
-        expect(nextStep([done], howToSend(map, forms), LINKS)).toEqual({ send: 1, complete: false })
+        expect(nextStep([done], howToSend(map, forms, []), LINKS)).toEqual({ send: 1, complete: false })
     })
 })

@@ -109,10 +109,16 @@ export function leftOnDevice(
     return { waiting, sending: left.length > waiting }
 }
 
-/** まだ送れていない点検票を、どうすれば送れるか。wait … 電波の届く所で自動で送る／choose … 残すほうを選ぶ／open … 開くと送る（版の記録が無い、前の版の控え） */
-export type UnsentForm = { id: ItiranInputStepId; how: "wait" | "choose" | "open" }
-export const howToSend = (here: ReadonlyMap<ItiranInputStepId, FormHere>, unsent: readonly ItiranInputStepId[]): UnsentForm[] =>
-    unsent.map((id) => ({ id, how: here.get(id)?.clash ? "choose" : here.get(id)?.kept ? "wait" : "open" }))
+/**
+ * まだ送れていない点検票を、どうすれば送れるか。wait … 電波の届く所で自動で送る／choose … 残すほうを選ぶ／open … 開くと送る（版の記録が無い、前の版の控え）
+ * out … 開かないと送れないのに、この点検から外した設備なので開けない。★PDF に入らないので、次へ進むのは止めない（2026-12-30）
+ */
+export type UnsentForm = { id: ItiranInputStepId; how: "wait" | "choose" | "open" | "out" }
+export const howToSend = (here: ReadonlyMap<ItiranInputStepId, FormHere>, unsent: readonly ItiranInputStepId[], steps: readonly Pick<EquipmentProgress, "stepId">[]): UnsentForm[] =>
+    unsent.map((id) => {
+        const how = here.get(id)?.clash ? "choose" : here.get(id)?.kept ? "wait" : "open"
+        return { id, how: how === "wait" || steps.some((s) => s.stepId === id) ? how : "out" }
+    })
 
 /**
  * 確かめ終えていて、送るのを待つだけのもの（開いても、することが無い）。
@@ -131,8 +137,9 @@ export type NextStep = { href: string; label: string; complete: boolean } | { se
 export function nextStep(steps: readonly FormStatus[], unsent: readonly UnsentForm[], links: { form: (id: ItiranInputStepId) => string; output: string }): NextStep {
     const next = steps.find((s) => !s.ready || (s.defaulted && !s.clash) || (s.unconfirmed && !s.unsent))
     if (next) return { href: next.href, label: `次の様式を${next.ready ? "確認" : "入力"}: ${next.title}`, complete: false }
-    const byHand = unsent.find((f) => f.how !== "wait")
+    const byHand = unsent.find((f) => f.how === "choose" || f.how === "open")
     if (byHand) return { href: links.form(byHand.id), label: `${byHand.how === "choose" ? "残すほうを選ぶ" : "まだ送れていない点検票を開く"}: ${getItiranInputPageTitle(byHand.id)}`, complete: false }
-    if (unsent.length > 0) return { send: unsent.length, complete: false }
+    const waiting = unsent.filter((f) => f.how === "wait").length
+    if (waiting > 0) return { send: waiting, complete: false }
     return { href: links.output, label: "結果出力へ", complete: true }
 }

@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useCallback, useMemo, type ReactNode } from "react"
 import { ArrowRight, CheckCircle2, Circle, CircleDot, FileDown, Smartphone } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
+import EquipmentChanger, { type ReportEquipment } from "@/components/equipment-changer"
 import OfflineReadyLine, { useOfflineReady } from "@/components/offline-ready-line"
 import UnsentForms, { SendWaiting } from "@/components/unsent-forms"
 import { useDraftsHere } from "@/hooks/use-drafts-here"
@@ -37,11 +38,13 @@ const CHIP = "shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium
  * ★サーバーの中身に、このブラウザで書いた・保存した分を重ねて出す。
  *   ブラウザの「戻る」や圏外では、保存する前の一覧がそのまま出て、保存したのに「未入力」と見えていた（決まりは src/lib/form-status.ts）
  */
-export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, children }: {
+export default function ItiranProgress({ soukatsuId, itiranId, steps, equipment, clonedAt, children }: {
     soukatsuId: string
     itiranId: string
     /** サーバーの中身から見た進み具合 */
     steps: readonly EquipmentProgress[]
+    /** この点検の設備（足す・外す）。確定の状態を読めなければ null */
+    equipment: ReportEquipment | null
     /** 複製した報告書なら、その時刻 */
     clonedAt: string | null
     /** 進み具合と、いちばん下のボタンの間に出すもの */
@@ -52,16 +55,27 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
     const online = useOnline()
     const send = useSendDrafts()
     const sending = useSending() === "shown"
-    useAfterSending(useScreenRefresh().refreshUnlessLeaving)
+    const { refreshing, refresh, refreshUnlessLeaving } = useScreenRefresh()
+    useAfterSending(refreshUnlessLeaving)
     const { shown, unsent, next } = useMemo(() => {
         const shown = steps.map((step) => overlayStatus(step, here.get(step.stepId), clonedAt))
-        const unsent = howToSend(here, unsentForms(here, steps))
+        const unsent = howToSend(here, unsentForms(here, steps), steps)
         const next = nextStep(shown, unsent, {
             form: (id) => buildItiranInputHref(id, soukatsuId, itiranId),
             output: `/inspection/${soukatsuId}/itiran/${itiranId}/output`,
         })
         return { shown, unsent, next }
     }, [steps, here, clonedAt, soukatsuId, itiranId])
+
+    const changer = equipment && (
+        <EquipmentChanger
+            soukatsuId={soukatsuId}
+            equipment={equipment}
+            writtenForms={new Set([...here.keys(), ...steps.filter((s) => s.ready).map((s) => s.stepId)])}
+            refreshing={refreshing}
+            onChanged={refresh}
+        />
+    )
 
     const total = shown.length
     const done = shown.filter(isDone).length
@@ -183,6 +197,16 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, clonedAt, 
                             </Link>
                         ))}
                     </div>
+                    {changer}
+                </div>
+            )}
+
+            {/* ★点検票が 1 枚も無いとき。以前は何も出ず「結果出力へ」だけが見えた。足す所もここに出す（前は「物件の編集」へ案内していた） */}
+            {total === 0 && (
+                <div className={`${WIDTH} mb-6 space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-base text-amber-950`}>
+                    <p className="font-semibold">この点検には、入れる点検票がまだありません。</p>
+                    <p>{changer ? "「設備を足す・外す」で足すと、点検票が出ます。" : "設備を足す画面を出せませんでした。電波の届く所で、読み直してください。"}</p>
+                    {changer}
                 </div>
             )}
 

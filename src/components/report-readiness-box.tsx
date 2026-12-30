@@ -19,7 +19,7 @@ import { groupReadinessByFix, readinessBoxTitle, readinessFixHref, type Readines
 
 const FIX_TEXT: Record<ReadinessFix["kind"], string> = {
     soukatsu: "総括表を編集",
-    property: "物件の設備を編集",
+    equipment: "点検票の一覧へ",
     itiran: "点検者一覧表を編集",
     bekki: "この様式を開く",
 }

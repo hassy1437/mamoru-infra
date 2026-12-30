@@ -4,6 +4,7 @@ import Link from "next/link"
 import { AlertCircle, AlertTriangle, CheckCircle2, Copy, Lock, MinusCircle } from "lucide-react"
 import CombinedPdfButton from "@/components/combined-pdf-button"
 import {
+    addedAfterFinalize,
     canDownloadPdf,
     FINALIZE_ON_OUTPUT_NOTE,
     finalizeBlockedGateMessage,
@@ -28,8 +29,19 @@ import { checkReportReadiness, readinessBoxTitle } from "@/lib/report-readiness"
 import { formatJstDateTime } from "@/lib/date-utils"
 import { loadBekkiForms } from "@/lib/bekki-payloads"
 import { reportVersion } from "@/lib/report-version"
+import { equipmentNames } from "@/lib/soukatsu-equipment"
 import OutputFreshness from "@/components/output-freshness"
 import ReportReadinessBox from "@/components/report-readiness-box"
+
+const NotFinalizedYet = () => (
+    <div role="note" className="space-y-3 text-sm text-teal-900">
+        <p className="flex items-center gap-2 font-semibold">
+            <Lock className="w-4 h-4 shrink-0" />
+            まだ確定していません
+        </p>
+        <p>{FINALIZE_ON_OUTPUT_NOTE}</p>
+    </div>
+)
 
 export default async function OutputPage({
     params,
@@ -60,8 +72,8 @@ export default async function OutputPage({
     if (!itiran) return notFound()
 
     const { data: property } = soukatsu.property_id
-        ? await supabase.from("properties").select("equipment_types, fire_manager_name, source_match_id, withdrawn_at").eq("id", soukatsu.property_id).single()
-        : { data: null as { equipment_types: unknown; fire_manager_name: string | null; source_match_id: string | null; withdrawn_at: string | null } | null }
+        ? await supabase.from("properties").select("fire_manager_name, source_match_id, withdrawn_at").eq("id", soukatsu.property_id).single()
+        : { data: null as { fire_manager_name: string | null; source_match_id: string | null; withdrawn_at: string | null } | null }
 
     // マッチング由来（納品先オーナーが居る）物件のみ納品可能。source_match_id で判定する。
     // 納品状態は inspection.get_match_deliveries RPC で取得する（点検クライアントは
@@ -99,7 +111,8 @@ export default async function OutputPage({
             .filter((x): x is { table: string; title: string; href: string } => x !== null)
     }
 
-    const applicableSteps = selectedSteps(property?.equipment_types)
+    const equipmentTypes = equipmentNames(soukatsu.equipment_results)
+    const applicableSteps = selectedSteps(equipmentTypes)
     const applicableStepIds = applicableSteps.map((s) => s.id)
 
     // 点検票（別記）の保存内容を様式ごとに読む（総括表の確認の画面と同じ読み方・src/lib/bekki-payloads.ts）
@@ -153,6 +166,10 @@ export default async function OutputPage({
             ? buildItiranInputHref(m.stepId as ItiranInputStepId, id, itiranId)
             : null,
     }))
+
+    // ★確定したあとに足して、まだ確定していない設備
+    const added = addedAfterFinalize(finalization)
+    const deliveredThis = !!deliveryStatus?.deliveries?.some((d) => !d.superseded_at && d.inspection_type === soukatsu.inspection_type)
 
     // Sanitize data to avoid structured clone issues with server→client serialization
     const sanitizedSoukatsu = JSON.parse(JSON.stringify(soukatsu))
@@ -238,7 +255,7 @@ export default async function OutputPage({
                     {/* ★確定のボタンをこの画面に置くとき（未確定）は、総括表の画面と同じ「確定前の確認」の言い方にする */}
                     <ReportReadinessBox
                         readiness={readiness}
-                        ctx={{ soukatsuId: id, itiranId, propertyId: (soukatsu.property_id as string | null) ?? null }}
+                        ctx={{ soukatsuId: id, itiranId }}
                         mode={needsFinalizeOnOutput(finalization) ? "finalize" : "review"}
                     />
 
@@ -287,17 +304,16 @@ export default async function OutputPage({
                     {/* ★確定していないときは、ここで確定できる（2026-10-19 の通しチェック D・src/lib/finalization.ts）。
                         ★総括表の画面と同じ部品（押すと金額の確認 → 確定 → 画面を読み直すと PDF・納品が押せる）。
                         ★いま見てほしい所なので角のある四角で囲む（録音 101） */}
+                    {/* ★確定したあとに足した設備の分（added）は、部品のほうの箱で出す（2026-12-30）。済むまで PDF と納品は待ってもらう */}
                     {needsFinalizeOnOutput(finalization) && (
-                        <div role="note" className="rounded-none border-[3px] border-teal-600 bg-teal-50 p-4 space-y-3">
-                            <p className="flex items-center gap-2 text-sm font-semibold text-teal-900">
-                                <Lock className="w-4 h-4 shrink-0" />
-                                まだ確定していません
-                            </p>
-                            <p className="text-sm text-teal-900">{FINALIZE_ON_OUTPUT_NOTE}</p>
+                        <div className={added.length > 0 ? undefined : "rounded-none border-[3px] border-teal-600 bg-teal-50 p-4 space-y-3"}>
+                            {added.length === 0 && <NotFinalizedYet />}
                             <FinalizeSoukatsuButton
                                 soukatsuId={id}
                                 preview={finalization.preview}
                                 finalized={finalization.finalized}
+                                added={added}
+                                delivered={deliveredThis}
                                 blockedSince={finalization.blockedSince}
                                 notContracted={finalization.notContracted}
                                 identityChanged={finalization.identityChanged}
@@ -336,7 +352,7 @@ export default async function OutputPage({
                             bekkiPayloads={sanitizedBekkiPayloads}
                             applicableStepIds={applicableStepIds}
                             buildingName={soukatsu.building_name}
-                            equipmentTypes={property?.equipment_types as string[] | undefined}
+                            equipmentTypes={equipmentTypes}
                             soukatsuId={id}
                             itiranId={itiranId}
                             version={version}
@@ -353,7 +369,7 @@ export default async function OutputPage({
                             bekkiPayloads={sanitizedBekkiPayloads}
                             applicableStepIds={applicableStepIds}
                             buildingName={soukatsu.building_name}
-                            equipmentTypes={property?.equipment_types as string[] | undefined}
+                            equipmentTypes={equipmentTypes}
                             matchId={sourceMatchId}
                             soukatsuId={id}
                             itiranId={itiranId}

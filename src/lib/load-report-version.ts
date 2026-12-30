@@ -3,6 +3,7 @@ import type { BekkiSavedAt } from "@/lib/bekki-payloads"
 import { selectedSteps } from "@/lib/itiran-input-flow"
 import { PDF_MERGE_CONFIG } from "@/lib/pdf-merge-config"
 import { reportVersion, type ReportVersion } from "@/lib/report-version"
+import { equipmentNames } from "@/lib/soukatsu-equipment"
 
 type Reply<T> = PromiseLike<{ data: T | null; error: unknown }>
 
@@ -19,8 +20,8 @@ async function read<T>(reply: Reply<T>): Promise<T | null> {
  */
 export async function loadReportVersion(supabase: AppSupabaseClient, soukatsuId: string, itiranId: string | null): Promise<ReportVersion> {
     const [soukatsu, itiran, finalized] = await Promise.all([
-        read<{ updated_at: string; property_id: string | null }>(
-            supabase.from("inspection_soukatsu").select("updated_at, property_id").eq("id", soukatsuId).maybeSingle(),
+        read<{ updated_at: string; property_id: string | null; equipment_results: unknown }>(
+            supabase.from("inspection_soukatsu").select("updated_at, property_id, equipment_results").eq("id", soukatsuId).maybeSingle(),
         ),
         itiranId
             ? read<{ updated_at: string }>(supabase.from("inspection_itiran").select("updated_at").eq("id", itiranId).maybeSingle())
@@ -31,14 +32,14 @@ export async function loadReportVersion(supabase: AppSupabaseClient, soukatsuId:
     if (finalized.error) console.error("[loadReportVersion] active_finalizations failed:", finalized.error)
 
     const property = soukatsu?.property_id
-        ? await read<{ equipment_types: unknown; fire_manager_name: string | null; source_match_id: string | null; withdrawn_at: string | null }>(
-              supabase.from("properties").select("equipment_types, fire_manager_name, source_match_id, withdrawn_at").eq("id", soukatsu.property_id).maybeSingle(),
+        ? await read<{ fire_manager_name: string | null; source_match_id: string | null; withdrawn_at: string | null }>(
+              supabase.from("properties").select("fire_manager_name, source_match_id, withdrawn_at").eq("id", soukatsu.property_id).maybeSingle(),
           )
         : null
 
     const [forms, status] = await Promise.all([
         Promise.all(
-            (itiranId ? selectedSteps(property?.equipment_types) : []).map(async ({ id }) => {
+            (itiranId ? selectedSteps(equipmentNames(soukatsu?.equipment_results)) : []).map(async ({ id }) => {
                 const row = await read<{ updated_at: string }>(
                     supabase.from(PDF_MERGE_CONFIG[id].dbTable).select("updated_at").eq("itiran_id", itiranId).maybeSingle(),
                 )

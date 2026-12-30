@@ -160,7 +160,7 @@ async function inspect(src) {
 
     const button = src(BUTTON)
     if (!/blockedSince: string \| null/.test(button)) problems.push("確定のボタンが blockedSince を受けていない")
-    if (!/if \(blockedNotice\) return blockedNotice/.test(button)) problems.push("確定のボタンが、解約日を迎えたときに案内に替えていない（押すとエラーになるボタンのまま）")
+    if (!/if \(blockedNotice \|\| \(alreadyFinalized && added\.length === 0\)\) \{\s*return \(/.test(button)) problems.push("確定のボタンが、解約日を迎えたときに案内に替えていない（押すとエラーになるボタンのまま）")
     if (!/finalizeBlockNotice\(blockedSince, notContracted\)/.test(button)) problems.push("確定のボタンの案内が finalizeBlockNotice（解約・契約）を使っていない")
     if (!button.includes("/^(VENDOR_CANCELLED|VENDOR_NOT_CONTRACTED)/.test(e.message)")) problems.push("確定のボタンが 'VENDOR_CANCELLED' / 'VENDOR_NOT_CONTRACTED'（画面を開いたあとで変わった）を見分けていない")
 
@@ -200,7 +200,7 @@ if (SELF_TEST) {
         ["読み口の結果を捨てる（直す前と同じ）", (p) => p === LIB ? read(p).replace('return typeof data === "string"', 'return null && typeof data === "string"') : read(p), "解約日の判定が違う: 解約日を迎えた・未確定"],
         ["読み口の失敗で確定の状態ごと落とす", (p) => p === LIB ? read(p).replace('console.error("[loadFinalizationState] finalize_blocked_since failed:", error)', 'console.error("[loadFinalizationState] finalize_blocked_since failed:", error); throw new Error("x")') : read(p), "読み込めない"],
         ["PDF の案内を「確定してから」のままにする", (p) => p === LIB ? read(p).replace("return finalizeBlockedGateMessage(state) ?? PDF_GATE_MESSAGE", "return PDF_GATE_MESSAGE") : read(p), "PDF の案内が解約日の文になっていない"],
-        ["ボタンが案内に替えない", (p) => p === BUTTON ? read(p).replace("if (blockedNotice) return blockedNotice", "if (false) return blockedNotice") : read(p), "押すとエラーになるボタンのまま"],
+        ["ボタンが案内に替えない", (p) => p === BUTTON ? read(p).replace("if (blockedNotice || (alreadyFinalized", "if (false || (alreadyFinalized") : read(p), "押すとエラーになるボタンのまま"],
         ["画面が blockedSince を渡さない", (p) => p === PAGE ? read(p).replace("blockedSince={finalization.blockedSince}", "blockedSince={null}") : read(p), "blockedSince を渡していない"],
         ["契約の読み口の結果を捨てる", (p) => p === LIB ? read(p).replace('supabase.rpc("finalize_not_contracted")', 'supabase.rpc("x_finalize_not_contracted")') : read(p), "契約の判定が違う: 契約が無い・未確定"],
         ["画面が notContracted を渡さない", (p) => p === PAGE ? read(p).replace("notContracted={finalization.notContracted}", "") : read(p), "notContracted を渡していない"],

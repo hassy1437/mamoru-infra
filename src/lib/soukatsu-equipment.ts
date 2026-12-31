@@ -55,6 +55,17 @@ export function equipmentFieldLabel(equipmentName: string | null | undefined, fi
     return name ? `${name} の${DETAIL_FIELD_LABELS[field]}` : DETAIL_FIELD_LABELS[field]
 }
 
+/**
+ * この点検の設備の名前（2026-12-30・設備の一覧のもとをそろえる）。
+ * ★点検票の一覧・点検票の画面・綴じる PDF・表紙の「種類」は、全部ここから決める。物件の設備は、総括表を作るときの初めの値と、
+ *   「設備を足す・外す」で「物件に登録あり」を付けるためだけに見る（あとから物件を直しても、作った点検は変わらない）
+ * ★数え方は DB の inspection.normalize_equipment_codes と同じ（名前が空でない行）
+ */
+export const equipmentNames = (equipmentResults: unknown): string[] =>
+    (Array.isArray(equipmentResults) ? equipmentResults : [])
+        .map((row) => (row as { name?: unknown } | null)?.name)
+        .filter((name): name is string => typeof name === "string" && name !== "")
+
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "")
 
 /** 保存する形に整える（空の欄を外す・要改善でない行の不良内容／措置内容を外す） */

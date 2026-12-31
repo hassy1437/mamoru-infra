@@ -30,7 +30,7 @@ describe("読み直している間に、ほかの画面へ移る", () => {
         expect(hook).toContain("if (performance.now() - leftAt.current > LEAVING_MS) refresh()")
         expect(hook).toContain("if (leavingTo(event)) leaves()")
         expect(hook).toContain('window.addEventListener("popstate", leaves)')
-        expect(read("src/components/itiran-progress.tsx")).toContain("useAfterSending(useScreenRefresh().refreshUnlessLeaving)")
+        expect(read("src/components/itiran-progress.tsx")).toContain("useAfterSending(refreshUnlessLeaving)")
         expect(read("src/components/output-freshness.tsx")).toMatch(/tried\.current = behind\s*refreshUnlessLeaving\(\)/)
     })
 })

@@ -9,7 +9,7 @@ import { getItiranInputPageTitle, type ItiranInputStepId } from "@/lib/itiran-in
 export type ReportVersion = {
     soukatsu: string | null
     itiran: string | null
-    /** 報告書に使う物件の値。★保存の時刻では比べない（地図の位置など、報告書に出ない直しで止めない） */
+    /** 報告書に使う物件の値。★保存の時刻では比べない（地図の位置など、報告書に出ない直しで止めない）。設備は総括表の中身なので、ここには入れない */
     property: string
     forms: BekkiSavedAt
     delivered: { id: string; type: string }[]
@@ -22,7 +22,7 @@ type Row = { updated_at?: string | null } | null | undefined
 export function reportVersion(from: {
     soukatsu: Row
     itiran: Row
-    property: { equipment_types?: unknown; fire_manager_name?: string | null; withdrawn_at?: string | null } | null | undefined
+    property: { fire_manager_name?: string | null; withdrawn_at?: string | null } | null | undefined
     forms: BekkiSavedAt
     deliveries: readonly { id: string; inspection_type: string }[] | null | undefined
     finalized: readonly { id: string }[] | null
@@ -31,7 +31,7 @@ export function reportVersion(from: {
     return {
         soukatsu: from.soukatsu?.updated_at ?? null,
         itiran: from.itiran?.updated_at ?? null,
-        property: JSON.stringify([property?.equipment_types ?? null, property?.fire_manager_name ?? null, property?.withdrawn_at ?? null]),
+        property: JSON.stringify([property?.fire_manager_name ?? null, property?.withdrawn_at ?? null]),
         forms: from.forms,
         delivered: (from.deliveries ?? []).map((d) => ({ id: d.id, type: d.inspection_type })),
         finalized: from.finalized?.map((f) => f.id) ?? null,
@@ -47,7 +47,7 @@ export function changedNames(shown: ReportVersion, now: ReportVersion): string[]
     if (shown.soukatsu !== now.soukatsu) names.push("総括表")
     if (shown.itiran !== now.itiran) names.push("点検者一覧表")
     if (shown.property !== now.property) names.push("物件の登録内容")
-    // ★片方にしか無い点検票は、設備を足した・外した分（物件の登録内容として出る）
+    // ★片方にしか無い点検票は、設備を足した・外した分（総括表として出る）
     for (const id of Object.keys(shown.forms) as ItiranInputStepId[]) {
         if (id in now.forms && shown.forms[id] !== now.forms[id]) names.push(formName(id))
     }

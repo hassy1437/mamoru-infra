@@ -93,9 +93,9 @@ function wiring(files) {
     // 点検票の一覧・点検票
     has(F.hub, /<h1 className="mt-4 text-2xl font-bold text-slate-900">点検票（別記様式）の入力<\/h1>/, "点検票の一覧に見出しが無い")
     // ★2026-12-27: 一覧の本体は itiran-progress.tsx、数え方と次の行き先は form-status.ts に分けた（中身の確かめは form-status.test.ts）
-    has(F.hub, /<ItiranProgress soukatsuId=\{id\} itiranId=\{itiranId\} steps=\{progressSteps\} clonedAt=\{clonedAt\}>/, "点検票の一覧の画面が、進み具合を出していない")
+    has(F.hub, /<ItiranProgress soukatsuId=\{id\} itiranId=\{itiranId\} steps=\{progressSteps\} equipment=\{equipment\} clonedAt=\{clonedAt\}>/, "点検票の一覧の画面が、進み具合を出していない")
     has(F.status, /steps\.find\(\(s\) => !s\.ready \|\| \(s\.defaulted && !s\.clash\) \|\| \(s\.unconfirmed && !s\.unsent\)\)/, "判定が初期値のままの点検票を、主のボタンが飛ばす")
-    has(F.status, /if \(unsent\.length > 0\) return \{ send: unsent\.length, complete: false \}\n/, "まだ送れていない点検票が残っているのに、主のボタンが「結果出力へ」になる")
+    has(F.status, /if \(waiting > 0\) return \{ send: waiting, complete: false \}\n/, "まだ送れていない点検票が残っているのに、主のボタンが「結果出力へ」になる")
     has(F.status, /if \(byHand\) return \{[^\n]*"残すほうを選ぶ"[^\n]*complete: false \}\n/, "残すほうを選ぶ点検票があるのに、主のボタンがそこへ行かない（送るボタンを押しても終わらない）")
     has(F.hubList, /"send" in next \? \(\s*<SendWaiting /, "点検票を書き終えて送るだけのとき、主のボタンで送れない")
     has(F.hubList, />\s*初期値のまま\s*</, "点検票の一覧で、判定が初期値のままの様式を見分けられない")
@@ -144,7 +144,7 @@ if (SELF_TEST) {
         ["開いただけを完了に数える", mut(F.status, "s.ready && !s.defaulted && !s.unconfirmed && !s.unsent", "s.ready"), "開いただけ"],
         ["一覧だけ別の数え方にする", mut(F.hubList, "shown.filter(isDone).length", "shown.filter((s) => s.ready).length"), "一覧だけ別"],
         ["一覧の画面から進み具合を外す", mut(F.hub, "<ItiranProgress soukatsuId", "<ItiranProgressX soukatsuId"), "進み具合を出していない"],
-        ["まだ送れていないのに「結果出力へ」にする", mut(F.status, "if (unsent.length > 0) return {", "if (false) return {"), "結果出力へ"],
+        ["まだ送れていないのに「結果出力へ」にする", mut(F.status, "if (waiting > 0) return {", "if (false) return {"), "結果出力へ"],
         ["残すほうを選ぶ点検票へ行かせない", mut(F.status, "if (byHand) return {", "if (false) return {"), "送るボタンを押しても終わらない"],
         ["書き終えても送るボタンを出さない", mut(F.hubList, '"send" in next ? (', '"send" in next && false ? ('), "主のボタンで送れない"],
         ["「まだ送れていません」の印を外す", mut(F.hubList, '"まだ送れていません"', '""'), "まだ送れていない様式"],

@@ -82,7 +82,7 @@ if (SELF_TEST) {
         process.exit(1)
     }
     const libMutants = [
-        ["確定済みでも出す", "return state.finalized.length === 0 && ", "return ", "確定済み"],
+        ["確定済みでも出す", "return (state.finalized.length === 0 || addedAfterFinalize(state).length > 0) && ", "return ", "確定済み"],
         ["確定できないとき（解約・契約なし）も出す", " && finalizeBlockNotice(state.blockedSince, state.notContracted) === null", "", "解約日"],
         ["状態が分からないときも出す", "if (!state.available) return false", "if (!state.available) return true", "状態が分からない"],
     ]

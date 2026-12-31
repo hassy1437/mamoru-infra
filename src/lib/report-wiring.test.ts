@@ -36,7 +36,8 @@ const RULES: [string, string, (src: string) => boolean, [string, string]][] = [
     ["納品: 「最終確認」の保存も、返事が来なければ切り上げる", DELIVER, (s) => /await cutOff\(CHECK_MS, async \(signal\) => await asked\.abortSignal\(signal\)\)\.catch\(\(\) => null\)\s*setConfirmSaving\(false\)/.test(s), ["await cutOff(CHECK_MS, async (signal) => await asked.abortSignal(signal)).catch(() => null)", "await asked"]],
     ["一括出力: PDF を作る前に確かめる", COMBINED, (s) => before(s, "await fetchReportVersion(soukatsuId, itiranId)", "await buildMergedReport(") && s.includes("if (names.length > 0) return setChanged(names)"), ["if (names.length > 0) return setChanged(names)", ""]],
     ["確定: 金額を見せる前に確かめる", FINALIZE, (s) => count(s, "setOpen(true)") === 1 && s.includes("if (Array.isArray(ready)) setOpen(true)") && s.includes("onClick={show}"), ["onClick={show}", "onClick={() => setOpen(true)}"]],
-    ["確定: 記録は recordFinalization からだけ送る", FINALIZE, (s) => count(s, '"finalize_soukatsu"') === 1 && /await recordFinalization\(version, \{\s*check,\s*send: \(\) => record\(\(signal\) => supabase\.rpc\("finalize_soukatsu"/.test(s), ["send: () => record((signal) =>", "send: () => ((signal: AbortSignal) =>"]],
+    ["確定: 記録は recordFinalization からだけ送る", FINALIZE, (s) => count(s, '"finalize_as_shown"') === 1 && /await recordFinalization\(version, \{\s*check,\s*send: \(\) => record\(\(signal\) => supabase\.rpc\("finalize_as_shown"/.test(s), ["send: () => record((signal) =>", "send: () => ((signal: AbortSignal) =>"]],
+    ["確定: 見せた設備を一緒に送る（見せた額と違う請求にしない）", FINALIZE, (s) => s.includes("p_shown_codes: preview?.billable_codes ?? [],") && !s.includes('"finalize_soukatsu"'), ["p_shown_codes: preview?.billable_codes ?? [],", ""]],
     ["確定: できたか分からない間は、確定のボタンを出さない", FINALIZE, (s) => /\{halted\?\.kind === "unknown" \? \([\s\S]{0,700}lookAgain\(halted\.before\)[\s\S]{0,700}\) : \(\s*<Button\s+onClick=\{show\}/.test(s), ['{halted?.kind === "unknown" ? (', "{false ? ("]],
     ["確定: 何と重なっているかが読めなければ、確認の窓を開かない", FINALIZE, (s) => count(s, "setSame(found)") === 1 && before(s, 'if (typeof found === "string") return halt({ kind: "stopped", why: found })', "setSame(found)"), ['if (typeof found === "string") return halt({ kind: "stopped", why: found })', ""]],
     ["結果出力の画面: 3 つのボタンに、同じ版を渡す", OUTPUT, (s) => count(s, "version={version}") === 3, ["version={version}", ""]],
@@ -64,7 +65,7 @@ it("★知らせが止めるボタンの範囲を、2 つの画面が決めて�
 
 it("★物件の比べる列は、画面と聞く口で同じものを読む", () => {
     const columns = (path: string) => read(path).match(/from\("properties"\)\.select\("([^"]+)"\)/)?.[1]
-    expect(columns(LOADER)).toBe("equipment_types, fire_manager_name, source_match_id, withdrawn_at")
+    expect(columns(LOADER)).toBe("fire_manager_name, source_match_id, withdrawn_at")
     expect(columns(OUTPUT)).toBe(columns(LOADER))
     expect(columns(CONFIRM)).toBe(columns(LOADER))
 })

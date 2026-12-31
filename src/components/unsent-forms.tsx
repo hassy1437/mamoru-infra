@@ -38,6 +38,7 @@ export default function UnsentForms({ forms, sending, told, soukatsuId, itiranId
                             <span>
                                 {getItiranInputPageTitle(id).replace(/（別記様式.*）$/, "")}
                                 {how === "choose" && <span className="block font-medium">ほかの人も書いたので、<span className="inline-block">止めています。</span><span className="inline-block">開いて、残すほうを<span className="inline-block">選んでください。</span></span></span>}
+                                {how === "out" && <span className="block font-medium">この点検から外した設備です。<span className="inline-block">報告書には入りません。</span></span>}
                                 {how === "open" && <span className="block font-medium">電波の届く所で開くと送ります。</span>}
                             </span>
                             <ArrowRight className="h-5 w-5 shrink-0" aria-hidden="true" />

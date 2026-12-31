@@ -18,6 +18,7 @@ import type { Property } from "@/types/database"
 import { ALL_EQUIPMENT_TYPES, getEnabledEquipmentTypes } from "@/lib/equipment-config"
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes"
 import FormProgress from "@/components/form-progress"
+import { mergeEquipmentTypes, writeOnLatest } from "@/lib/write-on-latest"
 import { fetchPdf } from "@/lib/pdf-client"
 import { pdfErrorText } from "@/lib/pdf-request-error"
 import { PDF_FIT_FRAGMENT, openInAppPdfPreview, prefersInAppPdfViewer } from "@/lib/pdf-preview-mode"
@@ -137,11 +138,25 @@ export default function PropertyForm({ property }: PropertyFormProps) {
             //   登録したばかりの物件を一覧から探して「点検開始」を押す必要があった（次にやることが見えない）
             let savedId = property?.id ?? null
             if (property?.id) {
-                const { error: updateError } = await supabase
-                    .from("properties")
-                    .update(payload)
-                    .eq("id", property.id)
-                if (updateError) throw updateError
+                const id = property.id
+                // ★設備は、この画面で足した・外した分だけを重ねる（開いている間に、点検票の一覧で足した分を消さない）
+                await writeOnLatest(
+                    async () => {
+                        const { data, error: readError } = await supabase.from("properties").select("equipment_types, updated_at").eq("id", id).single()
+                        if (readError) throw readError
+                        return data as { equipment_types: string[] | null; updated_at: string }
+                    },
+                    async (latest) => {
+                        const { data, error: updateError } = await supabase
+                            .from("properties")
+                            .update({ ...payload, equipment_types: mergeEquipmentTypes(property.equipment_types ?? [], selectedEquipment, latest.equipment_types ?? []) })
+                            .eq("id", id)
+                            .eq("updated_at", latest.updated_at)
+                            .select("id")
+                        if (updateError) throw updateError
+                        return data.length
+                    },
+                )
             } else {
                 const { data: inserted, error: insertError } = await supabase
                     .from("properties")
@@ -385,7 +400,7 @@ export default function PropertyForm({ property }: PropertyFormProps) {
                     <CardTitle>設置されている消防用設備等</CardTitle>
                     <CardDescription>
                         この物件に設置されている消防用設備等をすべて選択してください。
-                        点検時はここで選択した設備のみが点検結果の入力対象となります。
+                        ここで選んだ設備が、次に作る点検に入ります。
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -445,6 +460,12 @@ export default function PropertyForm({ property }: PropertyFormProps) {
                             </div>
                         )
                     })}
+                    {/* ★物件で足しても、もう始めた点検には入らない（点検の設備は総括表の 1 か所） */}
+                    {property?.id && selectedEquipment.some((name) => !(property.equipment_types ?? []).includes(name)) && (
+                        <p role="note" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-base leading-relaxed text-amber-950">
+                            途中の点検には入りません。点検票の一覧の「設備を足す・外す」で足してください。
+                        </p>
+                    )}
                 </CardContent>
             </Card>
 

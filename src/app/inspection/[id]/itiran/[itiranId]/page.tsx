@@ -12,6 +12,9 @@ import { getEquipmentProgress } from "@/lib/inspection-progress"
 import ItiranProgress from "@/components/itiran-progress"
 import WithdrawnMatchNotice from "@/components/withdrawn-match-notice"
 import { withdrawnAtOf } from "@/lib/match-withdrawn"
+import { DETAIL_FIELDS, equipmentNames, type SoukatsuEquipmentItem } from "@/lib/soukatsu-equipment"
+import type { ReportEquipment } from "@/components/equipment-changer"
+import { equipmentCode } from "@/lib/equipment-config"
 
 export default async function ItiranDetailPage({
     params,
@@ -21,18 +24,20 @@ export default async function ItiranDetailPage({
     const supabase = await createClient()
     const { id, itiranId } = await params
 
-    // ★PDFゲート。確定の仕組みが使えないとき（未適用・判定失敗）は素通りさせる
-    //   ＝ canDownloadPdf が fail-open。ここで止めると本番のPDF出力が止まる。
-    const finalization = await loadFinalizationState(supabase, id)
-
-    const { data: record } = await supabase.from("inspection_itiran").select("*").eq("id", itiranId).single()
+    const [{ data: record }, { data: soukatsu }] = await Promise.all([
+        supabase.from("inspection_itiran").select("*").eq("id", itiranId).single(),
+        supabase
+            .from("inspection_soukatsu")
+            .select("building_name, property_id, cloned_at, updated_at, equipment_results")
+            .eq("id", id)
+            .single(),
+    ])
     if (!record) return notFound()
 
-    const { data: soukatsu } = await supabase
-        .from("inspection_soukatsu")
-        .select("building_name, property_id, cloned_at, updated_at")
-        .eq("id", id)
-        .single()
+    // ★PDFゲート。確定の仕組みが使えないとき（未適用・判定失敗）は素通りさせる
+    //   ＝ canDownloadPdf が fail-open。ここで止めると本番のPDF出力が止まる。
+    // ★総括表のあとに読む。先に読むと、その間に足された設備が「確定済み」に見える
+    const finalization = await loadFinalizationState(supabase, id)
 
     const { data: property } = soukatsu?.property_id
         ? await supabase.from("properties").select("equipment_types, source_match_id, withdrawn_at, updated_at").eq("id", soukatsu.property_id).single()
@@ -43,9 +48,31 @@ export default async function ItiranDetailPage({
     // 複製由来の判定は cloned_at に統一（ゲート/未確認判定と同列。cloned_from は FK が
     // ON DELETE SET NULL で複製元削除時に NULL 化するため由来記録専用にし、判定には使わない）。
     const clonedAt = (soukatsu?.cloned_at as string | null) ?? null
-    const progressSteps = await getEquipmentProgress(supabase, itiranId, id, property?.equipment_types, clonedAt, [
+    const progressSteps = await getEquipmentProgress(supabase, itiranId, id, equipmentNames(soukatsu?.equipment_results), clonedAt, [
         record.updated_at, soukatsu?.updated_at, property?.updated_at, process.env.VERCEL_GIT_COMMIT_SHA,
     ])
+
+    // ★確定の状態を読めないときは、足す・外すを出さない（確定した設備に「外す」が出てしまう）
+    let equipment: ReportEquipment | null = null
+    if (finalization.available && finalization.equipment) {
+        const { unfinalized, addable } = finalization.equipment
+        const finalized = finalization.finalized.length > 0
+        // ★納品したかは、確定した報告書だけ見る（納品には確定が要る）。総括表の画面と同じ読み方
+        const { data: summary } = finalized
+            ? await supabase.rpc("get_report_summaries").eq("id", id).maybeSingle()
+            : { data: null }
+        equipment = {
+            rows: ((soukatsu?.equipment_results ?? []) as SoukatsuEquipmentItem[]).filter((row) => equipmentNames([row]).length > 0).map((row) => ({
+                name: row.name,
+                written: row.result === "要改善" || DETAIL_FIELDS.some((field) => !!row[field]),
+                settled: finalized && !unfinalized.includes(equipmentCode(row.name)),
+            })),
+            registered: Array.isArray(property?.equipment_types) ? property.equipment_types.map(String) : [],
+            finalized,
+            delivered: !!(summary as { delivered_at?: string | null } | null)?.delivered_at,
+            addable,
+        }
+    }
 
     return (
         <div className="min-h-screen bg-canvas p-4 md:p-8">
@@ -93,24 +120,7 @@ export default async function ItiranDetailPage({
             </div>
 
             {/* 進み具合・次に押すボタン（上と、いちばん下） */}
-            <ItiranProgress soukatsuId={id} itiranId={itiranId} steps={progressSteps} clonedAt={clonedAt}>
-                {/* ★点検票の対象が 0 件（物件の設備が未登録・別記の無い設備だけ）。以前は何も出ず「結果出力へ」だけが見えた */}
-                {progressSteps.length === 0 && (
-                    <div className="max-w-[210mm] mx-auto mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-                        <p className="font-semibold">この報告書には、入れる点検票（別記様式）がありません。</p>
-                        <p className="mt-1 text-amber-800">
-                            物件の「設置設備」が登録されていないか、別記様式の無い設備だけです。
-                            {soukatsu?.property_id ? (
-                                <>
-                                    {" "}設備を足すときは{" "}
-                                    <Link href={`/properties/${soukatsu.property_id}/edit`} className="font-medium underline">物件の編集</Link>
-                                    {" "}から。点検票が要らなければ、このまま「結果出力へ」進めます。
-                                </>
-                            ) : " 点検票が要らなければ、このまま「結果出力へ」進めます。"}
-                        </p>
-                    </div>
-                )}
-
+            <ItiranProgress soukatsuId={id} itiranId={itiranId} steps={progressSteps} equipment={equipment} clonedAt={clonedAt}>
                 <div className="max-w-[210mm] mx-auto">
                     <ItiranPdfPreviewCollapsible data={record} />
                 </div>

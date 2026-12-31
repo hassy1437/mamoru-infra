@@ -10,12 +10,13 @@ import { INSPECTION_STEPS } from "@/lib/inspection-steps"
 import Breadcrumb from "@/components/breadcrumb"
 import FinalizeSoukatsuButton from "@/components/finalize-soukatsu-button"
 import { reportVersion } from "@/lib/report-version"
-import { canDownloadPdf, finalizeBlockNotice, FINALIZATION_ERROR_MESSAGE, loadFinalizationState, pdfGateMessage } from "@/lib/finalization"
+import { addedAfterFinalize, canDownloadPdf, finalizeBlockNotice, FINALIZATION_ERROR_MESSAGE, loadFinalizationState, needsFinalizeOnOutput, pdfGateMessage } from "@/lib/finalization"
 import WithdrawnMatchNotice from "@/components/withdrawn-match-notice"
 import { withdrawnAtOf } from "@/lib/match-withdrawn"
 import { checkReportReadiness } from "@/lib/report-readiness"
 import { loadBekkiPayloads } from "@/lib/bekki-payloads"
 import { selectedSteps } from "@/lib/itiran-input-flow"
+import { equipmentNames } from "@/lib/soukatsu-equipment"
 import ReportReadinessBox from "@/components/report-readiness-box"
 import DeleteSoukatsuButton from "@/components/delete-soukatsu-button"
 import { soukatsuDeleteBlock } from "@/lib/soukatsu-delete"
@@ -38,8 +39,8 @@ export default async function InspectionDetailPage({ params }: { params: Promise
 
     // 総括表の防火管理者欄=物件の防火管理者名。点検実施責任者（点検者 1 の氏名）は点検者一覧表ができてから下で入れる。
     const { data: property } = report.property_id
-        ? await supabase.from("properties").select("equipment_types, fire_manager_name, source_match_id, withdrawn_at").eq("id", report.property_id).single()
-        : { data: null as { equipment_types: unknown; fire_manager_name: string | null; source_match_id: string | null; withdrawn_at: string | null } | null }
+        ? await supabase.from("properties").select("fire_manager_name, source_match_id, withdrawn_at").eq("id", report.property_id).single()
+        : { data: null as { fire_manager_name: string | null; source_match_id: string | null; withdrawn_at: string | null } | null }
     // ★成約が取り消された物件（納品できない）。入力を始める前に分かるように出す（総点検 B3）
     const withdrawnAt = withdrawnAtOf(property)
     const soukatsuDataBase = { ...report, fire_manager: property?.fire_manager_name ?? "" }
@@ -68,7 +69,7 @@ export default async function InspectionDetailPage({ params }: { params: Promise
     //   ★ただし点検票（別記）を先に入れていれば、総括表の判定との食い違い（点検票に「否」・総括表は「良」）だけは見る
     //     （2026-11-08・定期テスト 21）。stepIds・itiran は渡さない＝未入力の様式・点検者の注意は出さない
     //   ★空の必須があると確定のボタンを押せない。止めるのは画面だけで DB は止めない。
-    const bekkiPayloads = nextItiranId ? await loadBekkiPayloads(supabase, nextItiranId, selectedSteps(property?.equipment_types).map((s) => s.id)) : {}
+    const bekkiPayloads = nextItiranId ? await loadBekkiPayloads(supabase, nextItiranId, selectedSteps(equipmentNames(report.equipment_results)).map((s) => s.id)) : {}
     const readiness = checkReportReadiness({ soukatsu: report, bekkiPayloads })
     // ★削除できるか（src/lib/soukatsu-delete.ts）。確定・納品した点検は DB が止めるので、先にボタンを出さず理由を出す。
     //   納品の状態は報告書一覧と同じ get_report_summaries から読む（public.report_deliveries はこのクライアントから直接読めない）
@@ -79,10 +80,7 @@ export default async function InspectionDetailPage({ params }: { params: Promise
         delivered,
     })
     // 確定のボタンが出る状態か（確定済み・解約・契約なしならボタンの代わりに別の表示になる）
-    const finalizeButtonShown = finalization.available
-        && finalization.finalized.length === 0
-        && !!finalization.preview
-        && !finalizeBlockNotice(finalization.blockedSince, finalization.notContracted)
+    const finalizeButtonShown = needsFinalizeOnOutput(finalization) && finalization.available && !!finalization.preview
 
     return (
         <div data-report-page className="min-h-screen bg-canvas p-4 md:p-8">
@@ -129,7 +127,7 @@ export default async function InspectionDetailPage({ params }: { params: Promise
             <div className="max-w-[210mm] mx-auto mb-6">
                 <ReportReadinessBox
                     readiness={readiness}
-                    ctx={{ soukatsuId: id, itiranId: nextItiranId, propertyId: report.property_id ?? null }}
+                    ctx={{ soukatsuId: id, itiranId: nextItiranId }}
                     mode={finalizeButtonShown ? "finalize" : "review"}
                 />
             </div>
@@ -165,6 +163,8 @@ export default async function InspectionDetailPage({ params }: { params: Promise
                         soukatsuId={id}
                         preview={finalization.preview}
                         finalized={finalization.finalized}
+                        added={addedAfterFinalize(finalization)}
+                        delivered={delivered}
                         blockedSince={finalization.blockedSince}
                         notContracted={finalization.notContracted}
                         identityChanged={finalization.identityChanged}

@@ -24,6 +24,12 @@ export const ALL_EQUIPMENT_TYPES = [
     "無線通信補助設備",
 ] as const
 
+/** 前の名前（DB の inspection.equipment_master の aliases と同じ） */
+const OLD_NAMES: Readonly<Record<string, string>> = { "非常警報器具": "非常警報器具・設備" }
+
+/** いまの名前にそろえる（同じ設備かを比べるとき） */
+export const equipmentCode = (name: string): string => OLD_NAMES[name] ?? name
+
 export type EquipmentType = (typeof ALL_EQUIPMENT_TYPES)[number]
 
 /**

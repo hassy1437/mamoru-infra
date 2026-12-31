@@ -17,7 +17,7 @@ const row = (acted_at: string): FinalizationRow => ({
     id: acted_at, acted_at, actor_id: "u", equipment_codes: ["消火器"], billable_codes: ["消火器"], unit_price_yen: 100, duplicate_confirmed: false,
 })
 const state = (finalized: FinalizationRow[]): FinalizationState => ({
-    available: true, preview: null, finalized, blockedSince: null, notContracted: false, identityChanged: false,
+    available: true, preview: null, finalized, blockedSince: null, notContracted: false, identityChanged: false, equipment: null,
 })
 
 describe("80: 確定済みの表示", () => {

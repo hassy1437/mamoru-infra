@@ -120,7 +120,7 @@ function behaviour({ lib, labels }) {
         if (r.canFinalize || !same(ids(r.missing), ["equipment"])) problems.push(`設備が${label}: 必須で止めるはずが canFinalize=${r.canFinalize} 必須=${ids(r.missing)}`)
     }
     const noProp = full({ soukatsu: { ...COMPLETE, property_id: null, equipment_results: [] } })
-    if (noProp.missing[0]?.fix !== null) problems.push("物件の無い総括表で設備が 0 件: 直す画面（物件）が無いのにリンクを出している")
+    if (noProp.missing[0]?.fix?.kind !== "equipment") problems.push("物件の無い総括表で設備が 0 件: 足す画面（点検票の一覧）へのリンクが無い")
 
     // 4. 注意は止めない
     const warnCase = (label, over, wantIds, check) => {
@@ -213,13 +213,14 @@ function behaviour({ lib, labels }) {
 
     // 5. リンク
     const href = lib.readinessFixHref
-    const ctx = { soukatsuId: "s1", itiranId: "i1", propertyId: "p1" }
+    const ctx = { soukatsuId: "s1", itiranId: "i1" }
     const hrefs = [
         [{ kind: "soukatsu", anchor: "notifierName" }, ctx, "/inspection/s1/edit#notifierName"],
         [{ kind: "itiran" }, ctx, "/inspection/s1/itiran/i1/edit"],
         [{ kind: "itiran" }, { soukatsuId: "s1", itiranId: null }, null],
         [{ kind: "bekki", stepId: STEP }, ctx, `/inspection/s1/itiran/i1/${STEP}`],
-        [{ kind: "property" }, ctx, "/properties/p1/edit"],
+        [{ kind: "equipment" }, ctx, "/inspection/s1/itiran/i1"],
+        [{ kind: "equipment" }, { soukatsuId: "s1", itiranId: null }, null],
         [null, ctx, null],
     ]
     for (const [fix, c, want] of hrefs) {
@@ -236,14 +237,14 @@ function wiring(src) {
     // ★総括表の確認画面は、総括表と別記の中身だけを渡す（点検者・未入力の様式は確定のあとに入れるのが普通なので見ない）。
     //   別記の中身は判定の食い違い（定期テスト 21）を見るため
     if (!page.includes("checkReportReadiness({ soukatsu: report, bekkiPayloads })")) problems.push("総括表の確認画面が確定前の確認を総括表と別記の中身だけで呼んでいない（点検者・未入力の様式は確定のあとに入れるのが普通／判定の食い違いを見ない）")
-    if (!/const bekkiPayloads = nextItiranId \? await loadBekkiPayloads\(supabase, nextItiranId, selectedSteps\(property\?\.equipment_types\)/.test(page)) problems.push("総括表の確認画面が点検票（別記）の中身を読んでいない（判定の食い違いが出ない）")
+    if (!/const bekkiPayloads = nextItiranId \? await loadBekkiPayloads\(supabase, nextItiranId, selectedSteps\(equipmentNames\(report\.equipment_results\)\)/.test(page)) problems.push("総括表の確認画面が点検票（別記）の中身を読んでいない（判定の食い違いが出ない）")
     if (!page.includes("missingRequired={readiness.missing.map((m) => m.label)}")) problems.push("総括表の確認画面が空の必須を確定のボタンに渡していない（押せてしまう）")
     const preview = at("<SoukatsuPdfPreview"), box = at("<ReportReadinessBox"), button = at("<FinalizeSoukatsuButton")
     if (preview < 0 || box < 0 || button < 0 || !(preview < box && box < button)) problems.push("総括表の確認画面の並びが プレビュー → 確定前の確認 → 確定のボタン でない（内容を見る前に確定を押せる）")
     const btn = src(BUTTON)
     if (!/const blockedByReadiness = missingRequired\.length > 0/.test(btn) || !/disabled=\{blockedByReadiness \|\| busy\}/.test(btn)) problems.push("確定のボタンが空の必須で押せなくなっていない")
     if (!/\{open && !blockedByReadiness && \(/.test(btn)) problems.push("確定のボタン: 空の必須があっても確定の確認が開く")
-    if (!/if \(blockedNotice\) return blockedNotice/.test(btn)) problems.push("確定のボタン: 解約・契約なしの案内が消えた")
+    if (!/if \(blockedNotice \|\| \(alreadyFinalized && added\.length === 0\)\) \{\s*return \(/.test(btn)) problems.push("確定のボタン: 解約・契約なしの案内が消えた")
     const out = src(OUTPUT)
     if (!out.includes("checkReportReadiness({ soukatsu, itiran, bekkiPayloads, stepIds: applicableStepIds })")) problems.push("出力画面が点検者・別記まで渡していない")
     // ★未確定で確定のボタンをこの画面に置くときは「確定前の確認」（2026-10-19・通しチェック D）

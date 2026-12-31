@@ -44,14 +44,6 @@ export function SaveNotice({
         return () => window.clearTimeout(t)
     }, [info, onClose])
 
-    // ★チャットの丸いボタン（いちばん手前に出る）が「最後の確かめへ」に重なるので、知らせが出ている間だけ隠す（app/layout.tsx の CSS）
-    const open = info !== null
-    useEffect(() => {
-        if (!open) return
-        document.body.classList.add("save-notice-open")
-        return () => document.body.classList.remove("save-notice-open")
-    }, [open])
-
     return (
         <div role="status" className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--mamoru-bottom-bar,0px)+0.75rem)] z-50 mx-auto mb-0 max-w-md">
             {info && (

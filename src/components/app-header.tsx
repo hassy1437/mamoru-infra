@@ -1,9 +1,11 @@
 import Link from "next/link"
 import { Wrench } from "lucide-react"
+import HelpChat from "@/components/help-chat"
 
 /**
  * 画面の一番上の帯（2026-11-11・橋本さん「緑をベースにかっこよく」）。
  *   深い緑の帯に「マモルインフラ」。押すとホーム（/tool）へ。スクロールすると一緒に流れる（場所を取らない）。
+ *   右は「困ったとき」（2026-12-31。前は押せない字「消防設備点検・報告書」だった）。
  *   ★印刷・PDF のプレビューでは出さない。
  */
 export default function AppHeader() {
@@ -16,7 +18,7 @@ export default function AppHeader() {
                     </span>
                     <span className="text-[15px] font-extrabold tracking-wider">マモルインフラ</span>
                 </Link>
-                <span className="text-[11px] font-medium tracking-wide text-brand-200">消防設備点検・報告書</span>
+                <HelpChat />
             </div>
         </header>
     )

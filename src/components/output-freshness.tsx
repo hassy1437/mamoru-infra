@@ -65,7 +65,7 @@ export default function OutputFreshness({ itiranId, savedAt, unread, list }: {
     useEffect(() => {
         const onClick = (event: MouseEvent) => {
             const button = event.target instanceof Element ? event.target.closest("button, input, label") : null
-            // ★この画面の中のボタンだけ（上のメニュー・ログアウト・チャットは止めない）
+            // ★この画面の中のボタンだけ（上の帯の「困ったとき」・ログアウトは止めない）
             if (!button || panel.current?.contains(button) || !panel.current?.parentElement?.contains(button)) return
             if (!holds) return setPressed(true)
             if (button.closest('[role="dialog"]')) return
@@ -74,13 +74,6 @@ export default function OutputFreshness({ itiranId, savedAt, unread, list }: {
         }
         document.addEventListener("click", onClick, true)
         return () => document.removeEventListener("click", onClick, true)
-    }, [holds])
-
-    // ★チャットの丸いボタンが、知らせのボタンの角に重なるので、出ている間だけ隠す（app/layout.tsx の CSS）
-    useEffect(() => {
-        if (!holds) return
-        document.body.classList.add("save-notice-open")
-        return () => document.body.classList.remove("save-notice-open")
     }, [holds])
 
     // ★同じ保存のために、2 度は読み直さない（読み直しても古いままなら、ボタンにする）。まとめて送っている間は待つ（1 枚ごとに読み直さない）

@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useCallback, useMemo, type ReactNode } from "react"
-import { ArrowRight, CheckCircle2, Circle, CircleDot, FileDown, Smartphone } from "lucide-react"
+import { ArrowRight, CheckCircle2, Circle, CircleDot, FileDown, Loader2, Smartphone } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import EquipmentChanger, { type ReportEquipment } from "@/components/equipment-changer"
 import OfflineReadyLine, { useOfflineReady } from "@/components/offline-ready-line"
@@ -43,7 +43,7 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, equipment,
     itiranId: string
     /** サーバーの中身から見た進み具合 */
     steps: readonly EquipmentProgress[]
-    /** この点検の設備（足す・外す）。確定の状態を読めなければ null */
+    /** この点検の設備（足す・外す）。総括表か確定の状態を読めなければ null */
     equipment: ReportEquipment | null
     /** 複製した報告書なら、その時刻 */
     clonedAt: string | null
@@ -67,8 +67,14 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, equipment,
         return { shown, unsent, next }
     }, [steps, here, clonedAt, soukatsuId, itiranId])
 
+    const total = shown.length
+    // ★点検票が 1 枚も無く、送るものも無いとき（2026-12-31）。「結果出力へ」は出さない（押しても確定できない）。
+    //   することは設備を足すことだけなので、足すボタンを主のボタンにする
+    const nothingToWrite = total === 0 && next.complete
+
     const changer = equipment && (
         <EquipmentChanger
+            primary={nothingToWrite}
             soukatsuId={soukatsuId}
             equipment={equipment}
             writtenForms={new Set([...here.keys(), ...steps.filter((s) => s.ready).map((s) => s.stepId)])}
@@ -77,7 +83,6 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, equipment,
         />
     )
 
-    const total = shown.length
     const done = shown.filter(isDone).length
     const toSend = shown.filter((s) => onlyNeedsSending(s, unsent)).length
     // ★圏外で書き終えたものは、送れば確認済みになる。「未確認」と数えると、「ぜんぶ書けました」と食い違う
@@ -103,7 +108,7 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, equipment,
     return (
         <>
             {/* 複製バナー: 各様式を開いて確認するよう促す */}
-            {clonedAt && (
+            {clonedAt && total > 0 && (
                 <div className={`${WIDTH} mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4`}>
                     <p className="text-sm font-semibold text-amber-800">前回の報告書から複製された報告書です。</p>
                     <p className="text-sm text-amber-700 mt-1">
@@ -115,7 +120,7 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, equipment,
                 </div>
             )}
 
-            <div className={`${WIDTH} ${total > 0 ? "mb-4" : "mb-6"}`}>
+            {!nothingToWrite && <div className={`${WIDTH} ${total > 0 ? "mb-4" : "mb-6"}`}>
                 {cta}
                 {/* ★押す大きいボタンのすぐ下に置く（地下へ降りる前に、目に入るように） */}
                 {total > 0 && !("send" in next) && <OfflineReadyLine className="mt-3" readiness={offlineReady} />}
@@ -126,7 +131,7 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, equipment,
                         </Link>
                     </div>
                 )}
-            </div>
+            </div>}
 
             {/* 圏外で書いて、まだ送れていない点検票（★あとから出るので、押す大きいボタンより下に置く） */}
             <UnsentForms forms={unsent} sending={sending} told={"send" in next} soukatsuId={soukatsuId} itiranId={itiranId} />
@@ -204,9 +209,30 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, equipment,
             {/* ★点検票が 1 枚も無いとき。以前は何も出ず「結果出力へ」だけが見えた。足す所もここに出す（前は「物件の編集」へ案内していた） */}
             {total === 0 && (
                 <div className={`${WIDTH} mb-6 space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-base text-amber-950`}>
-                    <p className="font-semibold">この点検には、入れる点検票がまだありません。</p>
-                    <p>{changer ? "「設備を足す・外す」で足すと、点検票が出ます。" : "設備を足す画面を出せませんでした。電波の届く所で、読み直してください。"}</p>
-                    {changer}
+                    {changer ? (
+                        <>
+                            <p className="font-semibold">点検票がまだありません。</p>
+                            <p>点検する設備を足すと、<span className="inline-block">点検票が出ます。</span></p>
+                            {changer}
+                        </>
+                    ) : (
+                        // ★読めなかったことと「まだ無い」を分ける（設備があるのに、足させてしまわない）
+                        <>
+                            <p className="font-semibold">設備を読み込めませんでした。</p>
+                            <p>{online ? "もう一度、読み直してください。" : "電波の届く所で、開き直してください。"}</p>
+                            {online && (
+                                <button
+                                    type="button"
+                                    onClick={refresh}
+                                    disabled={refreshing}
+                                    aria-busy={refreshing}
+                                    className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-cta-600 px-4 text-base font-bold text-white shadow-sm enabled:hover:bg-cta-700"
+                                >
+                                    {refreshing ? <><Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />読み直しています…</> : "読み直す"}
+                                </button>
+                            )}
+                        </>
+                    )}
                 </div>
             )}
 
@@ -214,7 +240,7 @@ export default function ItiranProgress({ soukatsuId, itiranId, steps, equipment,
 
             {/* ★いちばん下にも主の CTA（録音 102。上にしか無く、スマホでは一覧を見たあと上へ戻っていた） */}
             {/* 圏外の知らせは、上の 1 か所だけ（押すものではないので、繰り返さない） */}
-            {(!("send" in next) || online || sending) && <div className={`${WIDTH} mt-6`}>{cta}</div>}
+            {!nothingToWrite && (!("send" in next) || online || sending) && <div className={`${WIDTH} mt-6`}>{cta}</div>}
         </>
     )
 }

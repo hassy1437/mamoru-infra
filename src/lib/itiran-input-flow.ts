@@ -107,6 +107,10 @@ export const isItiranInputPath = (pathname: string) => {
     return STEPS.some((step) => step.routeSegment === segment)
 }
 
+/** 点検票の一覧と、その下の画面（点検票・点検者の編集・結果出力）なら、一覧の場所。★/inspection/[id]/itiran は新しく作る画面なので、一覧ではない */
+export const itiranHubOf = (pathname: string): string | null =>
+    /^\/inspection\/[^/]+\/itiran\/[^/]+(?=\/|$)/.exec(pathname)?.[0] ?? null
+
 export const getItiranInputPageTitle = (stepId: ItiranInputStepId) => getStep(stepId).title
 
 export const getItiranInputBackLabel = (stepId: ItiranInputStepId) =>

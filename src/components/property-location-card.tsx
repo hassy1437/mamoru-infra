@@ -202,7 +202,7 @@ function LocationPicker({
     }
 
     return (
-        <div className="fixed inset-0 z-50 flex flex-col bg-white" role="dialog" aria-modal="true" aria-label="現場の位置を選ぶ">
+        <div className="fixed inset-x-0 bottom-0 top-[var(--mamoru-offline-bar,0px)] z-50 flex flex-col bg-white" role="dialog" aria-modal="true" aria-label="現場の位置を選ぶ">
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2">
                 <p className="text-sm font-bold text-slate-700">地図を動かして、ピンを入口に合わせる</p>
                 <button type="button" onClick={onClose} className="inline-flex h-11 w-11 items-center justify-center rounded-full hover:bg-slate-100" aria-label="閉じる">

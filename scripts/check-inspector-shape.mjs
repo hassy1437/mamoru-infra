@@ -44,6 +44,7 @@ const MUST_NORMALIZE = new Map([
     ["src/components/inspector-list.tsx", "一覧の表示（name / company / phone を読む）"],
     ["src/components/inspector-master-form.tsx", "マスタの編集（免状エディタへ渡す）"],
     ["src/components/itiran-form.tsx", "一覧表の入力（初期値・自動プリフィル・マスタ選択）"],
+    ["src/app/inspectors/[id]/edit/page.tsx", "マスタの編集の画面（消すときの確かめに出す名前）"],
     ["src/app/inspection/[id]/itiran/[itiranId]/edit/page.tsx", "一覧表の編集（DB → フォーム）"],
     ["src/app/api/generate-itiran-pdf/route.ts", "PDF 描画（免状の行を回す）"],
     // ★2026-10-19（打合せ #101）: 出力前の確認が点検者1の氏名と免状の有無を見る（免状を読むので通す側）

@@ -1,14 +1,9 @@
-"use client"
-
-import { useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { Gauge, Loader2, Pencil, Trash2 } from "lucide-react"
-import { supabase } from "@/lib/supabase"
+import { Gauge, Pencil } from "lucide-react"
 import InstrumentCalibrationNote from "@/components/instrument-calibration-note"
 import type { MeasuringInstrument } from "@/lib/measuring-instruments"
 
-/** 測定機器の台帳の一覧（点検者の台帳の一覧と同じ形・2026-10-30） */
+/** 測定機器の台帳の一覧（点検者の台帳の一覧と同じ形・2026-10-30）。★消すのは編集の画面のいちばん下（delete-section.tsx） */
 export default function InstrumentList({ items, today }: { items: MeasuringInstrument[]; today: string }) {
     return (
         <div className="space-y-4">
@@ -31,51 +26,17 @@ export default function InstrumentList({ items, today }: { items: MeasuringInstr
                             {i.note && <p className="text-xs text-slate-500 break-all">{i.note}</p>}
                         </div>
                         <div className="shrink-0 w-full sm:w-auto">
-                            <InstrumentActionButtons id={i.id} name={i.name} />
+                            <Link
+                                href={`/instruments/${i.id}/edit`}
+                                className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 px-4 py-2 bg-slate-600 hover:bg-slate-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap sm:w-auto"
+                            >
+                                <Pencil className="w-4 h-4" />
+                                編集
+                            </Link>
                         </div>
                     </div>
                 </div>
             ))}
-        </div>
-    )
-}
-
-function InstrumentActionButtons({ id, name }: { id: string; name: string }) {
-    const router = useRouter()
-    const [deleting, setDeleting] = useState(false)
-
-    const handleDelete = async () => {
-        // ★台帳から消しても、もう入れた点検票の値は変わらない（写しただけなので）
-        if (!window.confirm(`「${name}」を台帳から削除しますか？\nもう入れた点検票の値は変わりません。この操作は取り消せません。`)) return
-        setDeleting(true)
-        const { error } = await supabase.from("measuring_instruments").delete().eq("id", id)
-        if (error) {
-            alert(`削除できませんでした: ${error.message}`)
-            setDeleting(false)
-            return
-        }
-        router.refresh()
-    }
-
-    return (
-        <div className="flex flex-col gap-2 shrink-0">
-            <Link
-                href={`/instruments/${id}/edit`}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-11 bg-slate-600 hover:bg-slate-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-            >
-                <Pencil className="w-4 h-4" />
-                編集
-            </Link>
-            <button
-                type="button"
-                onClick={handleDelete}
-                disabled={deleting}
-                aria-busy={deleting}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-11 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-            >
-                {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                {deleting ? "削除中..." : "削除"}
-            </button>
         </div>
     )
 }

@@ -1,6 +1,7 @@
 import { getAuthenticatedClient } from "@/lib/supabase/auth-server"
 import { notFound } from "next/navigation"
 import Link from "next/link"
+import { DeleteFromLedger } from "@/components/delete-section"
 import InstrumentMasterForm from "@/components/instrument-master-form"
 import { INSTRUMENT_COLUMNS, type MeasuringInstrument } from "@/lib/measuring-instruments"
 
@@ -35,6 +36,7 @@ export default async function EditInstrumentPage({
                     </p>
                 </div>
                 <InstrumentMasterForm instrument={instrument as MeasuringInstrument} />
+                <DeleteFromLedger table="measuring_instruments" id={id} name={(instrument as MeasuringInstrument).name} backTo="/instruments" />
             </div>
         </main>
     )

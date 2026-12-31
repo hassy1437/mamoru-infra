@@ -1,12 +1,13 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { Search, MapPin, User, ClipboardCheck } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import Link from "next/link"
 import type { Property } from "@/types/database"
 import PropertyActionButtons from "@/components/property-action-buttons"
 import MapLink from "@/components/map-link"
+import Pager from "@/components/pager"
 import { withdrawnAtOf, type MatchLink } from "@/lib/match-withdrawn"
 import NextInspectionBand from "@/components/next-inspection-band"
 import { dueSortKey, type NextInspection } from "@/lib/next-inspection"
@@ -27,16 +28,6 @@ const SORTS: { key: SortKey; label: string }[] = [
 
 const ITEMS_PER_PAGE = 20
 
-/**
- * 成約から作った物件で、成約が取り消されていないか（削除ボタンを出さない物件）。
- * ★Property の型（src/types/database.ts）には source_match_id / withdrawn_at が無い（一覧は select("*") で読んでいる）。
- *   出力画面（output/page.tsx）と同じく、この 2 列だけを絞って読む。
- */
-const isFromActiveMatch = (property: Property): boolean => {
-    const p = property as Property & { source_match_id?: string | null; withdrawn_at?: string | null }
-    return Boolean(p.source_match_id) && !p.withdrawn_at
-}
-
 /** 成約が取り消された物件の印（src/lib/match-withdrawn.ts・総点検 B3）。点検を始める前に分かるように一覧にも出す。 */
 function WithdrawnBadge({ property }: { property: Property }) {
     if (!withdrawnAtOf(property as MatchLink)) return null
@@ -50,6 +41,7 @@ function WithdrawnBadge({ property }: { property: Property }) {
 export default function PropertySearch({ items, mode, due }: PropertySearchProps) {
     const [query, setQuery] = useState("")
     const [page, setPage] = useState(0)
+    const listTop = useRef<HTMLDivElement>(null)
     // ★点検の帯があるときは「点検が近い順」から（過ぎた物件がいちばん上）。並びはタップで切り替える
     const [sort, setSort] = useState<SortKey>(due ? "due" : "new")
 
@@ -111,7 +103,7 @@ export default function PropertySearch({ items, mode, due }: PropertySearchProps
                     ))}
                 </div>
             )}
-            <div className="space-y-4">
+            <div ref={listTop} className="scroll-mt-4 space-y-4">
                 {filtered.length === 0 && (
                     <p className="text-center py-10 text-slate-400 text-sm">
                         検索条件に一致する物件がありません。
@@ -154,11 +146,7 @@ export default function PropertySearch({ items, mode, due }: PropertySearchProps
                                         この物件で点検開始
                                     </Link>
                                 ) : (
-                                    <PropertyActionButtons
-                                        propertyId={property.id}
-                                        propertyName={property.building_name}
-                                        fromActiveMatch={isFromActiveMatch(property)}
-                                    />
+                                    <PropertyActionButtons propertyId={property.id} />
                                 )}
                             </div>
                         </div>
@@ -172,40 +160,7 @@ export default function PropertySearch({ items, mode, due }: PropertySearchProps
                 ))}
             </div>
 
-            {/* ページネーション */}
-            {totalPages > 1 && (
-                <div className="flex items-center justify-center gap-2 mt-6 pt-4 border-t border-slate-200">
-                    <button
-                        onClick={() => setPage((p) => Math.max(0, p - 1))}
-                        disabled={safePage === 0}
-                        className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                    >
-                        前へ
-                    </button>
-                    <div className="flex items-center gap-1">
-                        {Array.from({ length: totalPages }, (_, i) => (
-                            <button
-                                key={i}
-                                onClick={() => setPage(i)}
-                                className={`w-8 h-8 text-sm rounded-lg transition-colors ${
-                                    i === safePage
-                                        ? "bg-brand-600 text-white font-medium"
-                                        : "hover:bg-slate-100 text-slate-600"
-                                }`}
-                            >
-                                {i + 1}
-                            </button>
-                        ))}
-                    </div>
-                    <button
-                        onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-                        disabled={safePage === totalPages - 1}
-                        className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                    >
-                        次へ
-                    </button>
-                </div>
-            )}
+            <Pager page={safePage} total={totalPages} onPage={setPage} top={listTop} />
         </>
     )
 }

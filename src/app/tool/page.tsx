@@ -118,8 +118,10 @@ export default async function ToolPage() {
         <div className="flex justify-center pt-2">
           <LogoutButton />
         </div>
+
+        {/* ★あとから出るので、いちばん下。上に置くと「ログアウト」が、押す瞬間に下へずれる */}
+        <InstallPrompt />
       </div>
-      <InstallPrompt />
     </main>
   )
 }

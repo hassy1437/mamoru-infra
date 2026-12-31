@@ -21,6 +21,9 @@ export function withdrawnAtOf(property: MatchLink): string | null {
     return property.withdrawn_at ?? null
 }
 
+/** 成約から作った物件で、その成約が取り消されていないか（消すと納品できなくなるので、消させない・src/components/delete-property.tsx） */
+export const isFromActiveMatch = (property: MatchLink): boolean => Boolean(property?.source_match_id) && !property?.withdrawn_at
+
 /** 取り消された日（日本時間の年月日）。 */
 export function formatWithdrawnDate(iso: string): string {
     const d = new Date(iso)

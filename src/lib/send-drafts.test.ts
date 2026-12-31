@@ -402,8 +402,6 @@ describe("画面とのつながり", () => {
         // ★送れていないもの・読めなかったものがあるときは、わけと、次に押すものを出す
         expect(src).toContain("else if (left.waiting > 0) shown = (")
         expect(src).toContain("else if (unread) shown = (")
-        // ★知らせが出ている間は、チャットの丸いボタンを隠す（押すところに重なる）
-        expect(src).toMatch(/if \(!holds\) return\n\s*document\.body\.classList\.add\("save-notice-open"\)\n\s*return \(\) => document\.body\.classList\.remove\("save-notice-open"\)/)
         // ★読み直しに時間がかかっても、途中で押せるようにしない（納品の途中で、画面ごと開き直してしまう）。わけは出す
         expect(src).toContain("{slow && <span")
     })

@@ -2,12 +2,12 @@
 import { useCallback, useRef } from "react"
 
 /**
- * 画面の下に固定した帯の高さを、相談のチャットの丸いボタンに伝える（2026-11-11・打ち合わせの指摘）。
- *   ★右下の丸いボタンが、見取り図の設備のボタンや点検票の操作の帯に重なっていた。
- *   帯の高さを CSS の変数（--mamoru-bottom-bar）に入れ、丸いボタン・チャットの窓・吹き出しをその分だけ上げる
- *   （src/app/layout.tsx・src/components/chatbot-hint.tsx）。帯が無い画面・隠れている幅（md 以上など）では 0。
+ * 点検票の画面の下に固定した帯の高さを、CSS の変数（--mamoru-bottom-bar）に入れる。
+ *   使う所: 保存の知らせ（save-notice.tsx・帯の上に出す）と、いちばん下の余白（itiran-form-nav.tsx）。
+ *   帯が無い画面・隠れている幅（md 以上など）では 0。
+ *   （もとは 2026-11-11 に、右下の相談の丸いボタンを帯の上に上げるために作った。丸いボタンは 2026-12-31 にやめた・help-chat.tsx）
  *   使い方: const barRef = useBottomBarSpace(); <div ref={barRef} className="fixed bottom-0 …">
- *   ★帯があとから出る画面（見取り図を撮ったあと）でも効くよう、コールバックの ref にする。
+ *   ★帯があとから出る画面でも効くよう、コールバックの ref にする。
  */
 export const BOTTOM_BAR_VAR = "--mamoru-bottom-bar"
 

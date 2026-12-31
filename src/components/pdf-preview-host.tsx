@@ -14,7 +14,6 @@ import { subscribePdfPreview, type PdfPreviewRequest } from "@/lib/pdf-preview-m
  * ・開いたらページ全体が見える大きさ（全体表示）。「幅に合わせる」で細かい字を読める。指でも拡大できる
  * ・「PDFを開く」で、端末の PDF 表示（共有・印刷ができる）でも開ける
  * ・閉じたら入力画面に戻る（新しいタブを開かないので、タブが増えない）
- * ★開いている間はチャットのボタンを隠す（全画面の上に重なる。src/app/layout.tsx の pdf-preview-open）
  */
 type State =
     | { kind: "closed" }
@@ -47,10 +46,9 @@ export default function PdfPreviewHost() {
     const isOpen = state.kind !== "closed"
     useEffect(() => {
         if (!isOpen) return
-        // 後ろの画面がスクロールしないようにし、チャットのボタンを隠す
+        // 後ろの画面がスクロールしないようにする
         const prevOverflow = document.body.style.overflow
         document.body.style.overflow = "hidden"
-        document.body.classList.add("pdf-preview-open")
         closeRef.current?.focus()
         const onKey = (e: KeyboardEvent) => {
             if (e.key === "Escape") close()
@@ -58,7 +56,6 @@ export default function PdfPreviewHost() {
         window.addEventListener("keydown", onKey)
         return () => {
             document.body.style.overflow = prevOverflow
-            document.body.classList.remove("pdf-preview-open")
             window.removeEventListener("keydown", onKey)
         }
     }, [isOpen, close])

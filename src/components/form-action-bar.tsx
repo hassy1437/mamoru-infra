@@ -93,7 +93,7 @@ export default function FormActionBar({
     error?: string | null
 }) {
     const [sections, setSections] = useState<Section[]>([])
-    // ★帯の高さ（右下の相談の丸いボタンを帯の上に上げる・md 以上は帯が隠れるので 0）
+    // ★帯の高さ（保存の知らせを帯の上に出し、いちばん下の余白を取る・md 以上は帯が隠れるので 0）
     const barRef = useBottomBarSpace()
     const sheetRef = useRef<HTMLDialogElement>(null)
     // ★幅 320 の iPhone では「行をさがす」の字が入り切らないので、保存・プレビューの絵を出さない

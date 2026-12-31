@@ -82,6 +82,18 @@ export default async function InspectionDetailPage({ params }: { params: Promise
     // 確定のボタンが出る状態か（確定済み・解約・契約なしならボタンの代わりに別の表示になる）
     const finalizeButtonShown = needsFinalizeOnOutput(finalization) && finalization.available && !!finalization.preview
 
+    const finalized = finalization.available && finalization.finalized.length > 0
+    const nextLabel = nextItiranId ? "次へ: 点検票の入力" : "次へ: 点検者一覧表を入力"
+    const nextButton = (
+        <Link
+            href={nextItiranHref}
+            className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-cta-600 px-6 text-lg font-bold text-white transition-colors hover:bg-cta-700"
+        >
+            {nextLabel}
+            <ArrowRight className="h-5 w-5" aria-hidden="true" />
+        </Link>
+    )
+
     return (
         <div data-report-page className="min-h-screen bg-canvas p-4 md:p-8">
             <div className="max-w-[210mm] mx-auto mb-6">
@@ -98,30 +110,27 @@ export default async function InspectionDetailPage({ params }: { params: Promise
                 <Link href={report.property_id ? `/properties/${report.property_id}` : "/inspection"} className="text-brand-600 hover:underline inline-flex min-h-11 items-center">
                     &larr; {report.property_id ? "物件に戻る" : "物件選択に戻る"}
                 </Link>
-                <div className="flex gap-2 flex-wrap">
-                    <Link
-                        href={`/inspection/${id}/edit`}
-                        className="inline-flex items-center gap-2 px-4 py-2 border border-slate-300 hover:bg-slate-50 text-slate-600 text-sm font-medium rounded-lg transition-colors"
-                    >
-                        <Pencil className="w-4 h-4" />
-                        編集
-                    </Link>
-                    <SoukatsuPdfButton data={soukatsuData} canDownload={canDownloadPdf(finalization)} gateMessage={pdfGateMessage(finalization)} />
-                    <Link
-                        href={nextItiranHref}
-                        className="inline-flex items-center gap-2 px-4 py-2 bg-cta-600 hover:bg-cta-700 text-white text-sm font-medium rounded-lg transition-colors"
-                    >
-                        {nextItiranId ? "次へ: 点検票の入力" : "次へ: 点検者一覧表を入力"}
-                        <ArrowRight className="w-4 h-4" />
-                    </Link>
-                </div>
+                <Link
+                    href={`/inspection/${id}/edit`}
+                    className="inline-flex min-h-11 items-center gap-2 px-4 py-2 border border-slate-300 hover:bg-slate-50 text-slate-600 text-sm font-medium rounded-lg transition-colors"
+                >
+                    <Pencil className="w-4 h-4" />
+                    編集
+                </Link>
             </div>
+            {/* ★次にすることを、いちばん先に・いちばん大きく（2027-01-01）。以前は 36px の小さいボタンで、編集・PDF のあとの 3 つ目に折れていた。
+                 PDF はページの下にある */}
+            <div className="max-w-[210mm] mx-auto mb-6">{nextButton}</div>
 
             {/* ★プレビューを確定より先に出す（何を確定するかを見てから押す・2026-10-19 打合せ #101）。
                  以前は確定のボタンがプレビューの上にあり、内容を見る前に押せる並びだった */}
             <div className="max-w-[210mm] mx-auto mb-6">
                 <SoukatsuPdfPreview data={soukatsuData} />
             </div>
+
+            {/* ★確定する前は、確定の枠より前に「次へ」。以前は先に「この点検を確定する」（自分では取り消せない・お金がかかる）が大きく出て、
+                 点検票を書く前に押せる並びだった。確定したあとの「次へ」は、確定の枠の下（PDF の隣） */}
+            {!finalized && <div className="max-w-[210mm] mx-auto mb-6">{nextButton}</div>}
 
             {/* ★確定前の確認（必須・注意）。確定のボタンのすぐ上に出す */}
             <div className="max-w-[210mm] mx-auto mb-6">
@@ -174,16 +183,18 @@ export default async function InspectionDetailPage({ params }: { params: Promise
                 </div>
             )}
 
-            {/* ★下にも PDF と「次へ」（録音 102。上にしか無く、プレビューと確定を見たあと上へ戻っていた） */}
+            {/* ★下にも PDF と「次へ」（録音 102。上にしか無く、プレビューと確定を見たあと上へ戻っていた）。確定する前の「次へ」は、確定の枠の上 */}
             <div className="max-w-[210mm] mx-auto mb-6 flex flex-wrap items-center justify-end gap-2">
                 <SoukatsuPdfButton data={soukatsuData} canDownload={canDownloadPdf(finalization)} gateMessage={pdfGateMessage(finalization)} />
-                <Link
-                    href={nextItiranHref}
-                    className="inline-flex min-h-11 items-center gap-2 px-4 py-2 bg-cta-600 hover:bg-cta-700 text-white text-sm font-medium rounded-lg transition-colors"
-                >
-                    {nextItiranId ? "次へ: 点検票の入力" : "次へ: 点検者一覧表を入力"}
-                    <ArrowRight className="w-4 h-4" />
-                </Link>
+                {finalized && (
+                    <Link
+                        href={nextItiranHref}
+                        className="inline-flex min-h-11 items-center gap-2 px-4 py-2 bg-cta-600 hover:bg-cta-700 text-white text-sm font-medium rounded-lg transition-colors"
+                    >
+                        {nextLabel}
+                        <ArrowRight className="w-4 h-4" />
+                    </Link>
+                )}
             </div>
 
             {/* ★間違えて始めた点検を消す（2026-10-20）。いちばん下に置く（確定・出力の導線と取り違えない） */}

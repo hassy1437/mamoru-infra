@@ -23,9 +23,8 @@ export default function PrivacyPage() {
             <main className="mx-auto max-w-4xl px-4 py-12">
                 <h1 className="mb-8 text-3xl font-bold text-slate-900">プライバシーポリシー</h1>
                 <div className="prose prose-slate max-w-none space-y-6 text-sm leading-relaxed text-slate-700">
-                    {/* ★ロボットよけ（Cloudflare Turnstile・M-B1）を足した日（本番に出たのは 2026-12-02 の朝。書いたのは 12-01。その前は 2026-11-11＝地図・見取り図）。
-                        次に中身を変えたら、この日付も変える */}
-                    <p>最終更新日: 2026年12月29日</p>
+                    {/* ★中身を変えたら、この日付も、本番に出す日に変える */}
+                    <p>最終更新日: 2027年1月1日</p>
 
                     <section className="space-y-3">
                         <h2 className="text-lg font-bold text-slate-900">1. 収集する情報</h2>
@@ -103,15 +102,27 @@ export default function PrivacyPage() {
                         </ul>
                     </section>
 
+                    {/* ★2027-01-01（src/components/help-chat.tsx）。チャットの事業者・つなぐ時を変えたら、ここも直す。
+                        事業者の名前・集める情報・AI の事業者に送ることは、dify.ai/privacy と dify.ai/terms、記録が残ることは docs.dify.ai の Logs による（同日に読んだ） */}
                     <section className="space-y-3">
-                        <h2 className="text-lg font-bold text-slate-900">8. データの削除</h2>
+                        <h2 className="text-lg font-bold text-slate-900">8. 「困ったとき」のチャット</h2>
+                        <ul className="list-disc pl-6 space-y-1">
+                            <li>「困ったとき」の「文で聞く」では、LangGenius, Inc.（米国）のサービス「Dify」を使います。「文で聞く」を開くまで、同社とはつながりません。</li>
+                            <li>「文で聞く」を開くと、IP アドレスやブラウザの種類などの情報が同社へ送られます。同社が Cookie などを使う場合があります。</li>
+                            <li>書いた文は同社へ送られ、答えを作るために、同社を通じて AI の事業者にも送られます。書いた文と答えは同社に記録として残り、運営も見ることができます。</li>
+                            <li>お客様のお名前・ご連絡先・物件の住所などの個人の情報は、書かないでください。</li>
+                        </ul>
+                    </section>
+
+                    <section className="space-y-3">
+                        <h2 className="text-lg font-bold text-slate-900">9. データの削除</h2>
                         {/* ★「関連する全てのデータを速やかに削除」と書いていたが、そうする仕組みが無かった（第3編の読み合わせ・2026-10-17）。
                             web のプライバシーポリシーに一本化するまでの間、事実どおりに書く */}
                         <p>アカウントの削除をご希望の場合は、運営までご連絡ください。点検の記録や報告書、ご請求の記録など、法令や料金のお支払い・紛争への対応のために必要な情報は、その目的に必要な期間保存したうえで削除します。</p>
                     </section>
 
                     <section className="space-y-3">
-                        <h2 className="text-lg font-bold text-slate-900">9. お問い合わせ</h2>
+                        <h2 className="text-lg font-bold text-slate-900">10. お問い合わせ</h2>
                         <p>プライバシーに関するお問い合わせは、お問い合わせページからご連絡ください。</p>
                     </section>
                 </div>

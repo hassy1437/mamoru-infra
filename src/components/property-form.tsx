@@ -17,13 +17,10 @@ import { friendlyError } from "@/lib/error-messages"
 import type { Property } from "@/types/database"
 import { ALL_EQUIPMENT_TYPES, getEnabledEquipmentTypes } from "@/lib/equipment-config"
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes"
-import FormProgress from "@/components/form-progress"
 import { mergeEquipmentTypes, writeOnLatest } from "@/lib/write-on-latest"
 import { fetchPdf } from "@/lib/pdf-client"
 import { pdfErrorText } from "@/lib/pdf-request-error"
 import { PDF_FIT_FRAGMENT, openInAppPdfPreview, prefersInAppPdfViewer } from "@/lib/pdf-preview-mode"
-
-const FORM_SECTIONS = ["届出者情報", "防火対象物", "設備選択"]
 
 const EQUIPMENT_CATEGORIES: { label: string; items: string[] }[] = [
     {
@@ -254,7 +251,6 @@ export default function PropertyForm({ property }: PropertyFormProps) {
 
     return (
         <form onSubmit={handleSubmit} className="space-y-8 max-w-4xl mx-auto p-4">
-            <FormProgress sections={FORM_SECTIONS} />
             {error && (
                 <div className="bg-red-50 text-red-600 p-4 rounded-md border border-red-200">
                     {error}

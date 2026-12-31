@@ -16,6 +16,8 @@ import { DETAIL_FIELDS, equipmentNames, type SoukatsuEquipmentItem } from "@/lib
 import type { ReportEquipment } from "@/components/equipment-changer"
 import { equipmentCode } from "@/lib/equipment-config"
 
+const SUB_BUTTON = "inline-flex min-h-11 items-center gap-2 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-600 text-sm font-medium rounded-lg transition-colors"
+
 export default async function ItiranDetailPage({
     params,
 }: {
@@ -75,6 +77,13 @@ export default async function ItiranDetailPage({
         }
     }
 
+    const floorPlansLink = soukatsu?.property_id ? (
+        <Link href={`/properties/${soukatsu.property_id}/floor-plans`} className={SUB_BUTTON}>
+            <LayoutGrid className="w-4 h-4" />
+            プロット図
+        </Link>
+    ) : null
+
     return (
         <div className="min-h-screen bg-canvas p-4 md:p-8">
             <div className="max-w-[210mm] mx-auto mb-6">
@@ -97,27 +106,9 @@ export default async function ItiranDetailPage({
                 <Link href={`/inspection/${id}`} className="text-brand-600 hover:underline inline-flex min-h-11 items-center">
                     &larr; 総括表に戻る
                 </Link>
-                {/* 補助アクション（小・弱く）。主動作は下の進捗カード上の主CTA1つに集約。 */}
-                <div className="flex gap-2 flex-wrap">
-                    <Link
-                        href={`/inspection/${id}/itiran/${itiranId}/edit`}
-                        className="inline-flex items-center gap-2 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-600 text-sm font-medium rounded-lg transition-colors"
-                    >
-                        <Pencil className="w-4 h-4" />
-                        点検者を編集
-                    </Link>
-                    {/* ★見取り図（地図などの改善 6）。点検しながら設備の場所を見る */}
-                    {soukatsu?.property_id ? (
-                        <Link
-                            href={`/properties/${soukatsu.property_id}/floor-plans`}
-                            className="inline-flex min-h-11 items-center gap-2 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-600 text-sm font-medium rounded-lg transition-colors"
-                        >
-                            <LayoutGrid className="w-4 h-4" />
-                            プロット図
-                        </Link>
-                    ) : null}
-                    <ItiranPdfButton data={record} buildingName={soukatsu?.building_name} canDownload={canDownloadPdf(finalization)} gateMessage={pdfGateMessage(finalization)} />
-                </div>
+                {/* ★上に置くのは、点検しながら見る見取り図だけ（地図などの改善 6）。点検者の編集と PDF は下（2027-01-01）。
+                     以前は小さいボタンが 3 つ並び、主のボタンより先に目に入った */}
+                {floorPlansLink}
             </div>
 
             {/* 進み具合・次に押すボタン（上と、いちばん下） */}
@@ -127,21 +118,16 @@ export default async function ItiranDetailPage({
                 </div>
             </ItiranProgress>
 
-            {/* 下にも、総括表へ戻る・プロット図・点検者一覧の PDF */}
+            {/* 下に、総括表へ戻る・点検者を編集・プロット図・点検者一覧の PDF */}
             <div className="max-w-[210mm] mx-auto mt-3 flex flex-wrap items-center justify-between gap-2">
                 <Link href={`/inspection/${id}`} className="text-brand-600 hover:underline inline-flex min-h-11 items-center">
                     &larr; 総括表に戻る
                 </Link>
-                {/* ★見取り図（地図などの改善 6）。点検しながら設備の場所を見る */}
-                {soukatsu?.property_id ? (
-                    <Link
-                        href={`/properties/${soukatsu.property_id}/floor-plans`}
-                        className="inline-flex min-h-11 items-center gap-2 px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-600 text-sm font-medium rounded-lg transition-colors"
-                    >
-                        <LayoutGrid className="w-4 h-4" />
-                        プロット図
-                    </Link>
-                ) : null}
+                <Link href={`/inspection/${id}/itiran/${itiranId}/edit`} className={SUB_BUTTON}>
+                    <Pencil className="w-4 h-4" />
+                    点検者を編集
+                </Link>
+                {floorPlansLink}
                 <ItiranPdfButton data={record} buildingName={soukatsu?.building_name} canDownload={canDownloadPdf(finalization)} gateMessage={pdfGateMessage(finalization)} />
             </div>
         </div>

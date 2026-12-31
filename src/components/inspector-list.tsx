@@ -1,14 +1,13 @@
-"use client"
-
-import { User, Phone, Building } from "lucide-react"
+import Link from "next/link"
+import { User, Phone, Building, Pencil } from "lucide-react"
 import type { Inspector } from "@/types/database"
 import { normalizeInspectorData } from "@/lib/inspector-helpers"
-import InspectorActionButtons from "@/components/inspector-action-buttons"
 
 interface InspectorListProps {
     items: Inspector[]
 }
 
+/** 点検者の一覧。★消すのは編集の画面のいちばん下（delete-section.tsx） */
 export default function InspectorList({ items }: InspectorListProps) {
     return (
         <div className="space-y-4">
@@ -44,10 +43,13 @@ export default function InspectorList({ items }: InspectorListProps) {
                                 </div>
                             </div>
                             <div className="shrink-0 w-full sm:w-auto">
-                                <InspectorActionButtons
-                                    inspectorId={inspector.id}
-                                    inspectorLabel={displayName}
-                                />
+                                <Link
+                                    href={`/inspectors/${inspector.id}/edit`}
+                                    className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 px-4 py-2 bg-slate-600 hover:bg-slate-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap sm:w-auto"
+                                >
+                                    <Pencil className="w-4 h-4" />
+                                    編集
+                                </Link>
                             </div>
                         </div>
                     </div>

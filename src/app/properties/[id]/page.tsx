@@ -18,9 +18,10 @@ import {
 } from "lucide-react"
 import type { Property } from "@/types/database"
 import Breadcrumb from "@/components/breadcrumb"
+import DeleteProperty from "@/components/delete-property"
 import MapLink from "@/components/map-link"
 import WithdrawnMatchNotice from "@/components/withdrawn-match-notice"
-import { withdrawnAtOf, type MatchLink } from "@/lib/match-withdrawn"
+import { isFromActiveMatch, withdrawnAtOf, type MatchLink } from "@/lib/match-withdrawn"
 import { loadItiranIds, resumeTarget } from "@/lib/report-resume"
 import NextInspectionBand from "@/components/next-inspection-band"
 import PropertyLocationCard from "@/components/property-location-card"
@@ -362,6 +363,9 @@ export default async function PropertyDetailPage({
                         </div>
                     )}
                 </div>
+
+                {/* ★消す枠はいちばん下（点検を始める・編集と取り違えない） */}
+                <DeleteProperty propertyId={id} propertyName={p.building_name} fromActiveMatch={isFromActiveMatch(property as MatchLink)} />
             </div>
         </main>
     )

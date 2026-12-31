@@ -1,8 +1,9 @@
 import { getAuthenticatedClient } from "@/lib/supabase/auth-server"
 import { notFound } from "next/navigation"
 import Link from "next/link"
+import { DeleteFromLedger } from "@/components/delete-section"
 import ExtinguisherGroupForm from "@/components/extinguisher-group-form"
-import { EXTINGUISHER_COLUMNS, type ExtinguisherGroup } from "@/lib/extinguisher-ledger"
+import { EXTINGUISHER_COLUMNS, kindLabel, pressurizationLabel, type ExtinguisherGroup } from "@/lib/extinguisher-ledger"
 import { jstTodayYmd } from "@/lib/date-utils"
 
 export default async function EditExtinguisherGroupPage({
@@ -21,6 +22,7 @@ export default async function EditExtinguisherGroupPage({
         .eq("user_id", user.id)
         .maybeSingle()
     if (!group) return notFound()
+    const g = group as ExtinguisherGroup
 
     return (
         <main className="min-h-screen bg-canvas py-4 md:py-10">
@@ -32,7 +34,8 @@ export default async function EditExtinguisherGroupPage({
                     <h1 className="text-2xl font-bold text-slate-900 mt-2">消火器の台帳の行を直す</h1>
                     <p className="lead-note mt-0.5">直しても、もう作った報告書の中身は変わりません。</p>
                 </div>
-                <ExtinguisherGroupForm propertyId={id} group={group as ExtinguisherGroup} thisYear={Number(jstTodayYmd().slice(0, 4))} />
+                <ExtinguisherGroupForm propertyId={id} group={g} thisYear={Number(jstTodayYmd().slice(0, 4))} />
+                <DeleteFromLedger table="extinguisher_groups" id={groupId} name={`${kindLabel(g.kind)}（${pressurizationLabel(g.pressurization)}）`} backTo={`/properties/${id}/extinguishers`} />
             </div>
         </main>
     )

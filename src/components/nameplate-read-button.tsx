@@ -259,7 +259,7 @@ export default function NameplateReadButton({ purpose, device, onApply, inGroup 
                  2. 親の space-y-* の下の余白（24px）が付き、画面の下に後ろのページがのぞく */}
             {isOpen &&
                 createPortal(
-                    <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="fixed inset-0 z-[80] flex flex-col bg-white sm:bg-slate-900/40 sm:p-6">
+                    <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="fixed inset-x-0 bottom-0 top-[var(--mamoru-offline-bar,0px)] z-[80] flex flex-col bg-white sm:bg-slate-900/40 sm:p-6">
                         <div className="flex min-h-0 flex-1 flex-col bg-white sm:mx-auto sm:w-full sm:max-w-xl sm:rounded-xl sm:shadow-xl">
                             <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
                                 <p id={titleId} className="min-w-0 flex-1 truncate font-medium text-slate-800">

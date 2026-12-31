@@ -16,6 +16,8 @@ export type SaveNoticeInfo = {
  * ★以前は画面のいちばん下と帯に小さな字で出るだけで、押せたのか分からなかった。
  * ★本人が「保存」を押したときだけ出す（自動保存・PDF では出さない）。失敗のときも出さない（帯の赤い字）。
  * ★端末にだけ残せたときは「保存しました」と言わない
+ * ★まだ見ている途中（unconfirmed）は、小さな札だけ・4 秒（2027-01-01）。1 行見るごとに保存する人には、大きな知らせが 10 秒「良」「否」に重なって邪魔になる。
+ *   最後の確かめへ行くボタンは、下の帯（form-action-bar.tsx）にある。帯の無い幅（md 以上）では、ここに出し、今までどおり 10 秒
  * ★「確かめました」がまだのとき（unconfirmed）のほかは「次へ」を出す。ページのいちばん下にしか無いと、間の備考・集計の空欄を見て
  *   「全部書かないと進めないのか」とやめる人がいた（2026-12-26 の模擬の人の試し・5 人中 2 人）
  */
@@ -37,16 +39,33 @@ export function SaveNotice({
     onGo: () => void
     onClose: () => void
 }) {
+    const brief = info?.where === "server" && unconfirmed
     useEffect(() => {
         if (!info) return
-        // ★読んで押すものがあるので長めに。消えたあとも、確かめ忘れ・次の点検票へは帯に残る
-        const t = window.setTimeout(onClose, 10_000)
+        // ★大きな知らせは、読んで押すものがあるので長めに。消えたあとも、確かめ忘れ・次の点検票へは帯に残る
+        const t = window.setTimeout(onClose, brief && !window.matchMedia("(min-width: 768px)").matches ? 4_000 : 10_000)
         return () => window.clearTimeout(t)
-    }, [info, onClose])
+    }, [info, brief, onClose])
+
+    const toLast = (
+        <button type="button" onClick={onGo} className="pointer-events-auto hidden min-h-12 items-center whitespace-nowrap rounded-full bg-white px-5 text-base font-bold text-brand-800 shadow-xl ring-1 ring-brand-200 md:inline-flex">
+            最後の確かめへ
+        </button>
+    )
 
     return (
         <div role="status" className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--mamoru-bottom-bar,0px)+0.75rem)] z-50 mx-auto mb-0 max-w-md">
-            {info && (
+            {brief && (
+                <div className="flex justify-center gap-2">
+                    {/* ★押すと消える。下へ素通しにすると、消そうとした指で「良」「否」が変わる */}
+                    <button type="button" onClick={onClose} className="pointer-events-auto flex min-h-12 items-center gap-2 rounded-full bg-brand-800 px-5 text-lg font-bold text-white shadow-xl">
+                        <CircleCheck className="h-6 w-6 shrink-0" aria-hidden="true" />
+                        保存しました
+                    </button>
+                    {toLast}
+                </div>
+            )}
+            {info && !brief && (
                 <div className="pointer-events-auto rounded-2xl bg-brand-800 p-4 text-white shadow-xl">
                     <div className="flex items-start gap-3">
                         {info.where === "server"
@@ -61,15 +80,7 @@ export function SaveNotice({
                         <p className="mt-1 text-base font-medium">この画面を閉じても消えません。<span className="inline-block">電波の届く所で、</span><span className="inline-block">このアプリを開くと</span><span className="inline-block">送ります。</span></p>
                     )}
                     {confirmed && <p className="mt-1 text-base font-medium">{confirmed}</p>}
-                    {unconfirmed && (
-                        // ★途中で保存する人（1 本見るごと）にも出るので、催促にしない。幅 320 では、ボタンが次の行に回る
-                        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-white/30 pt-3">
-                            <p className="whitespace-nowrap text-base font-semibold">ぜんぶ見終わったら</p>
-                            <button type="button" onClick={onGo} className="inline-flex min-h-12 flex-1 items-center justify-center whitespace-nowrap rounded-lg bg-white px-3.5 text-base font-bold text-brand-800">
-                                最後の確かめへ
-                            </button>
-                        </div>
-                    )}
+                    {unconfirmed && <div className="mt-3 hidden md:block">{toLast}</div>}
                     {!unconfirmed && next.note && <p className="mt-3 border-t border-white/30 pt-3 text-base font-semibold">{next.note.split(/(?<=、)/).map((part) => <span key={part} className="inline-block">{part}</span>)}</p>}
                     {!unconfirmed && next.go && (
                         <Link href={next.go.href} className="mt-3 flex min-h-14 w-full items-center justify-between gap-2 rounded-lg bg-cta-600 px-4 py-2 text-lg font-bold leading-snug text-white hover:bg-cta-700">

@@ -9,6 +9,10 @@ interface BeforeInstallPromptEvent extends Event {
     userChoice: Promise<{ outcome: "accepted" | "dismissed" }>
 }
 
+/**
+ * アプリとして入れる案内（Android と PC だけ。iPhone の Safari には出ない）。ホームのいちばん下に置く。
+ * ★浮かせない（2027-01-01）。以前は画面の下に浮いていて、「続きから」と「ログアウト」に重なった
+ */
 export function InstallPrompt() {
     const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
     const [dismissed, setDismissed] = useState(false)
@@ -45,7 +49,7 @@ export function InstallPrompt() {
     if (!deferredPrompt || dismissed) return null
 
     return (
-        <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-96 z-50 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 flex items-start gap-3">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-start gap-3">
             <div className="flex-shrink-0 bg-brand-100 rounded-xl p-2.5">
                 <Download className="w-5 h-5 text-brand-600" />
             </div>

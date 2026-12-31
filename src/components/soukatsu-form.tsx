@@ -20,20 +20,11 @@ import { friendlyError } from "@/lib/error-messages"
 import type { Property } from "@/types/database"
 import { ALL_EQUIPMENT_TYPES } from "@/lib/equipment-config"
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes"
-import FormProgress from "@/components/form-progress"
 import { jstTodayYmd, toDateInputValue } from "@/lib/date-utils"
 import { cleanEquipmentItem, EDITABLE_EQUIPMENT_RESULTS, type DetailField, type SoukatsuEquipmentItem } from "@/lib/soukatsu-equipment"
 import { EquipmentDetailInputs, EquipmentResultButtons, WitnessFillAll } from "@/components/soukatsu-equipment-details"
 import { SoukatsuCoverInputs } from "@/components/soukatsu-cover-inputs"
 import { coverFieldsForSave } from "@/lib/soukatsu-cover"
-
-const FORM_SECTIONS = [
-    "点検基本情報",
-    "届出者情報",
-    "防火対象物",
-    "点検結果",
-    "総合判定・備考",
-]
 
 // ★1行の形は lib/soukatsu-equipment.ts（不良内容・措置内容・立会者を含む・#28）
 type EquipmentResult = SoukatsuEquipmentItem
@@ -234,7 +225,6 @@ export default function SoukatsuForm({ property, previousData, copyFromId, sourc
 
     return (
         <form onSubmit={handleSubmit} className="space-y-8 max-w-4xl mx-auto p-4">
-            <FormProgress sections={FORM_SECTIONS} />
             {error && (
                 <div className="bg-red-50 text-red-600 p-4 rounded-md border border-red-200">
                     エラー: {error}

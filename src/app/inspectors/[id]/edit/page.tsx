@@ -1,7 +1,9 @@
 import { getAuthenticatedClient } from "@/lib/supabase/auth-server"
 import { notFound } from "next/navigation"
 import Link from "next/link"
+import { DeleteFromLedger } from "@/components/delete-section"
 import InspectorMasterForm from "@/components/inspector-master-form"
+import { normalizeInspectorData } from "@/lib/inspector-helpers"
 import type { Inspector } from "@/types/database"
 
 export default async function EditInspectorPage({
@@ -35,6 +37,7 @@ export default async function EditInspectorPage({
                     </p>
                 </div>
                 <InspectorMasterForm inspector={inspector as Inspector} />
+                <DeleteFromLedger table="inspectors" id={id} name={(inspector as Inspector).label?.trim() || normalizeInspectorData((inspector as Inspector).inspector_data).name?.trim() || "（無題）"} backTo="/inspectors" />
             </div>
         </main>
     )

@@ -1227,14 +1227,17 @@ export default function BekkiResultFormBase({
             </Card>
 
             <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" onClick={handleSave} disabled={busy} className={SAVE_BUTTON}>
-                    {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
-                    保存
-                </Button>
-                <Button type="button" onClick={handlePreview} disabled={busy} className={PREVIEW_BUTTON}>
-                    {loadingPreview ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Eye className="w-4 h-4 mr-2" />}
-                    プレビュー
-                </Button>
+                {/* ★スマホの幅では、いつも下の帯に同じ 2 つがある（FormActionBar・md 未満）ので出さない */}
+                <div className="hidden items-center gap-3 md:flex">
+                    <Button type="button" onClick={handleSave} disabled={busy} className={SAVE_BUTTON}>
+                        {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+                        保存
+                    </Button>
+                    <Button type="button" onClick={handlePreview} disabled={busy} className={PREVIEW_BUTTON}>
+                        {loadingPreview ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Eye className="w-4 h-4 mr-2" />}
+                        プレビュー
+                    </Button>
+                </div>
                 <Button type="button" onClick={handleDownload} disabled={busy} className={DOWNLOAD_BUTTON}>
                     {loadingDownload ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FileDown className="w-4 h-4 mr-2" />}
                     PDFダウンロード

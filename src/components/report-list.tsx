@@ -1,7 +1,8 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import Link from "next/link"
+import Pager from "@/components/pager"
 import {
     Search, Calendar, Copy, Unlink, CheckCircle2, AlertTriangle, ClipboardCheck, ArrowRight, Send,
 } from "lucide-react"
@@ -50,6 +51,7 @@ export default function ReportList({ reports }: { reports: ReportSummary[] }) {
     const [query, setQuery] = useState("")
     const [stageFilter, setStageFilter] = useState<StageFilter>("all")
     const [page, setPage] = useState(0)
+    const listTop = useRef<HTMLDivElement>(null)
 
     // reports は RPC が last_activity_at 降順で返す（既定ソート）。client は絞るだけで並べ替えない。
     // ★ステージ判定は reportStage() 1関数に一元化（フィルタも chip も同じ導出を使う）。
@@ -135,7 +137,7 @@ export default function ReportList({ reports }: { reports: ReportSummary[] }) {
             </div>
 
             {/* 一覧 */}
-            <div className="space-y-3">
+            <div ref={listTop} className="scroll-mt-4 space-y-3">
                 {filtered.length === 0 && (
                     <p className="text-center py-10 text-slate-400 text-sm">
                         条件に一致する報告書がありません。
@@ -215,40 +217,7 @@ export default function ReportList({ reports }: { reports: ReportSummary[] }) {
                 })}
             </div>
 
-            {/* ページネーション（PropertySearch と同作法・20件/頁） */}
-            {totalPages > 1 && (
-                <div className="flex items-center justify-center gap-2 mt-6 pt-4 border-t border-slate-200">
-                    <button
-                        onClick={() => setPage((p) => Math.max(0, p - 1))}
-                        disabled={safePage === 0}
-                        className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                    >
-                        前へ
-                    </button>
-                    <div className="flex items-center gap-1">
-                        {Array.from({ length: totalPages }, (_, i) => (
-                            <button
-                                key={i}
-                                onClick={() => setPage(i)}
-                                className={`w-8 h-8 text-sm rounded-lg transition-colors ${
-                                    i === safePage
-                                        ? "bg-brand-600 text-white font-medium"
-                                        : "hover:bg-slate-100 text-slate-600"
-                                }`}
-                            >
-                                {i + 1}
-                            </button>
-                        ))}
-                    </div>
-                    <button
-                        onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-                        disabled={safePage === totalPages - 1}
-                        className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                    >
-                        次へ
-                    </button>
-                </div>
-            )}
+            <Pager page={safePage} total={totalPages} onPage={setPage} top={listTop} />
         </>
     )
 }

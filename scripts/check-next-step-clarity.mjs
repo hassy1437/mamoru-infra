@@ -72,8 +72,11 @@ function wiring(files) {
     order(F.propPage, ["新しい点検を始める", "{/* 物件情報 */}"], "物件の画面で「新しい点検を始める」が物件情報より下にある（iPhone で 2 画面目）")
     has(F.propPage, /href=\{resumeTarget\(inspection\.id as string, itiranIds\.get\(inspection\.id as string\)\)\.href\}/, "点検履歴が止まった所へ行かない")
     has(F.propEdit, /href=\{`\/properties\/\$\{id\}`\}[^>]*>\s*← 物件に戻る/, "物件の編集から物件へ戻れない（一覧に戻る）")
-    order(F.propButtons, ["点検開始", "編集", "複製"], "物件のカードで「点検開始」がいちばん上でない")
-    hasNot(F.propButtons, /bg-red-600/, "物件のカードの「削除」がいちばん目立つ赤のまま")
+    // ★2027-01-01: カードのボタンは 2 つ。「複製」「削除」は物件の画面にある（削除の置き場所は check-match-property-delete.mjs）
+    order(F.propButtons, ["点検開始\n", "編集\n"], "物件のカードで「点検開始」がいちばん上でない")
+    hasNot(F.propButtons, /削除|複製|<button/, "物件のカードに「削除」「複製」が戻っている（カードごとに並び、押し間違えやすい）")
+    order(F.propPage, ["copyFrom=${id}`", "<DeleteProperty "], "物件の画面に「複製」が無いか、「削除」がいちばん下でない")
+    if (!/<DeleteProperty [^\n]*\/>\s*<\/div>\s*<\/main>/.test(files[F.propPage])) problems.push(`${F.propPage}: 物件の画面の「削除」がいちばん下でない`)
     // 点検を始める・報告書一覧
     has(F.start, /<ResumeReports limit=\{3\} \/>/, "点検を始める画面に作りかけの報告書の続きが無い（同じ物件の報告書を 2 つ作る）")
     hasNot(F.start, /消防設備点検スタート|ツール選択に戻る/, "点検を始める画面の名前・戻るが以前のまま")
@@ -90,6 +93,10 @@ function wiring(files) {
     has(F.confirm, /確定はいつでも、ここか最後の「結果出力」の画面で行えます。/, "総括表の確認画面に、いつ確定するかの案内が無い")
     has(F.confirm, /report\.property_id \? "物件に戻る" : "物件選択に戻る"/, "総括表の確認画面から物件へ戻れない")
     hasNot(F.confirm, /次へ: 点検者一覧表を確認/, "総括表の確認画面の「次へ」が着く画面（点検票の入力）の名前でない")
+    // ★2027-01-01: 確定する前は「次へ」がいちばん先・確定の枠より前（点検票を書く前に、お金のかかる「確定する」を押せる並びだった）。
+    //   確定したあとは確定の枠の後（録音 102・上へ戻らなくて済むように）
+    order(F.confirm, ["{nextButton}</div>\n", "<SoukatsuPdfPreview ", "{!finalized && <div className=\"max-w-[210mm] mx-auto mb-6\">{nextButton}</div>}", "<ReportReadinessBox", "<FinalizeSoukatsuButton", "{finalized && (\n"], "総括表の確認画面の「次へ」が、確定する前は確定の枠より前・確定したあとは後、の順でない")
+    has(F.confirm, /const finalized = finalization\.available && finalization\.finalized\.length > 0\n/, "総括表の確認画面の「次へ」が、確定したかを見ていない")
     // 点検票の一覧・点検票
     has(F.hub, /<h1 className="mt-4 text-2xl font-bold text-slate-900">点検票（別記様式）の入力<\/h1>/, "点検票の一覧に見出しが無い")
     // ★2026-12-27: 一覧の本体は itiran-progress.tsx、数え方と次の行き先は form-status.ts に分けた（中身の確かめは form-status.test.ts）
@@ -139,6 +146,10 @@ if (SELF_TEST) {
     const cases = [
         ["ホームの「続きから」をメニューの下に回す", mut(F.tool, /<ResumeReports \/>([\s\S]*?)<\/main>/, "$1<ResumeReports /></main>"), "続きから"],
         ["物件の保存のあと一覧に戻す", mut(F.propForm, 'router.push(savedId ? `/properties/${savedId}` : "/properties")', 'router.push("/properties")'), "その物件の画面へ行かない"],
+        ["物件のカードに「削除」を戻す", mut(F.propButtons, "編集\n", "編集\n削除\n"), "カードに「削除」「複製」が戻っている"],
+        ["物件の画面の「削除」を上に置く", mut(F.propPage, /( *)(<DeleteProperty [^\n]*\/>\n)([\s\S]*)/, (_, sp, d, rest) => `${sp}${d}${sp}<p>下</p>\n${rest}`), "「削除」がいちばん下でない"],
+        ["総括表の確認画面で「次へ」を確定の後に回す", mut(F.confirm, "{!finalized && <div className=\"max-w-[210mm] mx-auto mb-6\">{nextButton}</div>}", "{null}"), "確定の枠より前"],
+        ["確定したあとの「次へ」を外す", mut(F.confirm, "{finalized && (\n", "{false && (\n"), "確定の枠より前"],
         ["点検者一覧表の入力画面の行き先を外す", mut(F.itiranPage, "if (existing) redirect(", "if (false) redirect("), "2 つ目ができる"],
         ["保存ボタンを「保存してプレビューへ」に戻す", mut(F.itiranForm, '"保存して点検票の入力へ"', '"保存してプレビューへ"'), "プレビューへ"],
         ["初期値のままを主のボタンが飛ばす", mut(F.status, " || (s.defaulted && !s.clash)", ""), "飛ばす"],

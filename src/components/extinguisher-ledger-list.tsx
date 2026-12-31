@@ -1,14 +1,9 @@
-"use client"
-
-import { useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { Loader2, Pencil, Trash2 } from "lucide-react"
-import { supabase } from "@/lib/supabase"
+import { Pencil } from "lucide-react"
 import ExtinguisherDutyBadges from "@/components/extinguisher-duty-badges"
 import { kindLabel, pressurizationLabel, type ExtinguisherGroup } from "@/lib/extinguisher-ledger"
 
-/** 消火器の台帳の一覧（測定機器の台帳の一覧と同じ形・2026-10-30） */
+/** 消火器の台帳の一覧（測定機器の台帳の一覧と同じ形・2026-10-30）。★消すのは編集の画面のいちばん下（delete-section.tsx） */
 export default function ExtinguisherLedgerList({ items, thisYear }: { items: ExtinguisherGroup[]; thisYear: number }) {
     return (
         <div className="space-y-4">
@@ -34,52 +29,18 @@ export default function ExtinguisherLedgerList({ items, thisYear }: { items: Ext
                                 {g.note && <p className="text-xs text-slate-500 break-all">{g.note}</p>}
                             </div>
                             <div className="shrink-0 w-full sm:w-auto">
-                                <ActionButtons propertyId={g.property_id} id={g.id} name={title} />
+                                <Link
+                                    href={`/properties/${g.property_id}/extinguishers/${g.id}/edit`}
+                                    className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 px-4 py-2 bg-slate-600 hover:bg-slate-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap sm:w-auto"
+                                >
+                                    <Pencil className="w-4 h-4" />
+                                    編集
+                                </Link>
                             </div>
                         </div>
                     </div>
                 )
             })}
-        </div>
-    )
-}
-
-function ActionButtons({ propertyId, id, name }: { propertyId: string; id: string; name: string }) {
-    const router = useRouter()
-    const [deleting, setDeleting] = useState(false)
-
-    const handleDelete = async () => {
-        // ★台帳は報告書の記録ではないので、消しても過去の報告書は変わらない
-        if (!window.confirm(`「${name}」の行を台帳から削除しますか？\n報告書の中身は変わりません。この操作は取り消せません。`)) return
-        setDeleting(true)
-        const { error } = await supabase.from("extinguisher_groups").delete().eq("id", id)
-        if (error) {
-            alert(`削除できませんでした: ${error.message}`)
-            setDeleting(false)
-            return
-        }
-        router.refresh()
-    }
-
-    return (
-        <div className="flex gap-2 sm:flex-col">
-            <Link
-                href={`/properties/${propertyId}/extinguishers/${id}/edit`}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-11 bg-slate-600 hover:bg-slate-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-            >
-                <Pencil className="w-4 h-4" />
-                編集
-            </Link>
-            <button
-                type="button"
-                onClick={handleDelete}
-                disabled={deleting}
-                aria-busy={deleting}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-11 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-            >
-                {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                {deleting ? "削除中..." : "削除"}
-            </button>
         </div>
     )
 }

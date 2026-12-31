@@ -37,9 +37,11 @@ const NOTE = "rounded-lg border border-amber-500 bg-amber-50 p-3 text-base leadi
  *   ・★確定した設備には「外す」を出さない
  *   ・外すときは「次の点検からも外すか」を聞く。★2 つのボタンは同じ強さにする（片方を目立たせると、読まずにそちらを押す）
  */
-export default function EquipmentChanger({ soukatsuId, equipment, writtenForms, refreshing, onChanged }: {
+export default function EquipmentChanger({ soukatsuId, equipment, primary, writtenForms, refreshing, onChanged }: {
     soukatsuId: string
     equipment: ReportEquipment
+    /** 画面でいちばん先に押してほしいとき（点検票が 1 枚も無い） */
+    primary: boolean
     /** 書いてある点検票（端末にだけあるものも） */
     writtenForms: ReadonlySet<ItiranInputStepId>
     /** 足した・外したあとの、一覧の読み直しの途中 */
@@ -102,7 +104,9 @@ export default function EquipmentChanger({ soukatsuId, equipment, writtenForms, 
                 onClick={open}
                 disabled={refreshing}
                 aria-busy={refreshing}
-                className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-slate-300 bg-white px-4 text-base font-bold text-slate-800 enabled:hover:bg-slate-50"
+                className={`flex min-h-14 w-full items-center justify-center gap-2 rounded-xl px-4 text-base font-bold ${primary
+                    ? "bg-cta-600 text-white shadow-sm enabled:hover:bg-cta-700"
+                    : "border-2 border-slate-300 bg-white text-slate-800 enabled:hover:bg-slate-50"}`}
             >
                 {refreshing ? <>{spin}一覧を新しくしています…</> : <><Plus className="h-5 w-5" aria-hidden="true" />設備を足す・外す</>}
             </button>

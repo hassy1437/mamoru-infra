@@ -98,6 +98,9 @@ function wiring(files) {
     has(F.status, /if \(waiting > 0\) return \{ send: waiting, complete: false \}\n/, "まだ送れていない点検票が残っているのに、主のボタンが「結果出力へ」になる")
     has(F.status, /if \(byHand\) return \{[^\n]*"残すほうを選ぶ"[^\n]*complete: false \}\n/, "残すほうを選ぶ点検票があるのに、主のボタンがそこへ行かない（送るボタンを押しても終わらない）")
     has(F.hubList, /"send" in next \? \(\s*<SendWaiting /, "点検票を書き終えて送るだけのとき、主のボタンで送れない")
+    // ★2026-12-31: 点検票が 1 枚も無いときは、足すボタンが主のボタン（「結果出力へ」は押しても確定できない）
+    has(F.hubList, /const nothingToWrite = total === 0 && next\.complete\n[\s\S]*?primary=\{nothingToWrite\}[\s\S]*?\{!nothingToWrite && <div className=/, "点検票が 1 枚も無いのに、主のボタンが「結果出力へ」になる")
+    has(F.hub, /if \(soukatsu && finalization\.available && finalization\.equipment\) \{/, "総括表を読めなかっただけなのに、点検票がまだ無いと言って設備を足させる")
     has(F.hubList, />\s*初期値のまま\s*</, "点検票の一覧で、判定が初期値のままの様式を見分けられない")
     has(F.hubList, /step\.unsent \? \(\s*<span className=\{CHIP\}>\{step\.clash \? "残すほうを選ぶ" : step\.defaulted \? "初期値のまま" : "まだ送れていません"\}<\/span>/, "点検票の一覧で、まだ送れていない様式（電波を待つもの・残すほうを選ぶもの）を見分けられない")
     // ★2026-12-29: 確かめ済みで送るのを待つだけのものは、「◉ 確かめましたを押す」と印を分ける
@@ -152,6 +155,8 @@ if (SELF_TEST) {
         ["送るだけのものを、確かめ忘れと同じ印にする", mut(F.hubList, "onlyNeedsSending(step, unsent) ? (", "false ? ("), "送るのを待つだけのものに"],
         ["スマホの印の説明を外す", mut(F.hubList, "書き終えて、送るのを待っている", ""), "印の説明が無い"],
         ["「送るだけ」の枚数を、行の印と別に数える", mut(F.hubList, "shown.filter((s) => onlyNeedsSending(s, unsent)).length", "unsent.length"), "行の印と別"],
+        ["点検票が 1 枚も無くても「結果出力へ」を出す", mut(F.hubList, "total === 0 && next.complete", "false && next.complete"), "点検票が 1 枚も無いのに"],
+        ["総括表を読めなくても、足すボタンを出す", mut(F.hub, "if (soukatsu && finalization.available", "if (finalization.available"), "読めなかっただけなのに"],
         ["書いていないものが残っていても「あと」と言う", mut(F.hubList, 'done + toSend === total && "あと "', '"あと "'), "まだ書いていない点検票が残っている"],
         ["戻るを「別記ハブ」に戻す", mut(F.nav, "&larr; 点検票の一覧に戻る", "&larr; 別記ハブに戻る"), "と呼んでいる"],
         ["確定の知らせを外す", mut(F.finalize, 'toast.success("確定しました。PDF の出力と納品ができるようになりました")', ""), "何も知らせない"],

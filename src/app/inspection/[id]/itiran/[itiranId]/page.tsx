@@ -53,8 +53,9 @@ export default async function ItiranDetailPage({
     ])
 
     // ★確定の状態を読めないときは、足す・外すを出さない（確定した設備に「外す」が出てしまう）
+    //   総括表を読めないときも出さない（設備があるのに、1 つも無いように見えてしまう）
     let equipment: ReportEquipment | null = null
-    if (finalization.available && finalization.equipment) {
+    if (soukatsu && finalization.available && finalization.equipment) {
         const { unfinalized, addable } = finalization.equipment
         const finalized = finalization.finalized.length > 0
         // ★納品したかは、確定した報告書だけ見る（納品には確定が要る）。総括表の画面と同じ読み方
@@ -62,7 +63,7 @@ export default async function ItiranDetailPage({
             ? await supabase.rpc("get_report_summaries").eq("id", id).maybeSingle()
             : { data: null }
         equipment = {
-            rows: ((soukatsu?.equipment_results ?? []) as SoukatsuEquipmentItem[]).filter((row) => equipmentNames([row]).length > 0).map((row) => ({
+            rows: ((soukatsu.equipment_results ?? []) as SoukatsuEquipmentItem[]).filter((row) => equipmentNames([row]).length > 0).map((row) => ({
                 name: row.name,
                 written: row.result === "要改善" || DETAIL_FIELDS.some((field) => !!row[field]),
                 settled: finalized && !unfinalized.includes(equipmentCode(row.name)),

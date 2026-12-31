@@ -105,7 +105,7 @@ function wiring(files) {
     // 2. 下にもボタン
     // ★2026-12-27: 主の CTA は itiran-progress.tsx（上と下で同じもの）。その下の PDF は page.tsx
     // ★2026-12-28: 「まだ送れていない N 枚を送る」のときだけ、圏外では下に出さない（押すものが無く、上と同じ知らせを繰り返すだけのため）
-    has(F.hubList, /\{children\}\s*\{\/\* ★いちばん下にも主の CTA[^\n]*\*\/\}\s*\{\/\*[^\n]*\*\/\}\s*\{\(!\("send" in next\) \|\| online \|\| sending\) && <div className=\{`\$\{WIDTH\} mt-6`\}>\{cta\}<\/div>\}\s*<\/>/, "別記ハブのいちばん下に主の CTA が無い")
+    has(F.hubList, /\{children\}\s*\{\/\* ★いちばん下にも主の CTA[^\n]*\*\/\}\s*\{\/\*[^\n]*\*\/\}\s*\{!nothingToWrite && \(!\("send" in next\) \|\| online \|\| sending\) && <div className=\{`\$\{WIDTH\} mt-6`\}>\{cta\}<\/div>\}\s*<\/>/, "別記ハブのいちばん下に主の CTA が無い")
     has(F.hubList, /const cta = "send" in next \? \(\s*<SendWaiting [^\n]*onSend=\{\(\) => void send\("asked"\)\} \/>\s*\) : \(\s*<Link\s+href=\{next\.href\}/, "別記ハブの主の CTA が、次にすることへ行かない")
     has(F.hub, /<\/ItiranProgress>[\s\S]*?<ItiranPdfButton data=/, "別記ハブのいちばん下に点検者一覧の PDF が無い")
     has(F.soukatsu, /下にも PDF と「次へ」[\s\S]*?<SoukatsuPdfButton[\s\S]*?href=\{nextItiranHref\}/, "総括表の画面の下に PDF と「次へ」が無い")

@@ -5,6 +5,7 @@ import Link from "next/link"
 import { Building2, Mail, CheckCircle2 } from "lucide-react"
 
 import { ACTION_BUTTON_FULL } from "@/lib/action-button"
+import { SUPPORT_EMAIL, supportMailto } from "@/lib/support-contact"
 
 export default function ContactPage() {
     const [sent, setSent] = useState(false)
@@ -20,11 +21,10 @@ export default function ContactPage() {
         }
 
         // mailto fallback – opens user's mail client with pre-filled content
-        const subject = encodeURIComponent(`[マモルインフラ] ${body.name}様からのお問い合わせ`)
-        const mailBody = encodeURIComponent(
-            `お名前: ${body.name}\nメールアドレス: ${body.email}\n\n${body.message}`
+        window.location.href = supportMailto(
+            `[マモルインフラ] ${body.name}様からのお問い合わせ`,
+            `お名前: ${body.name}\nメールアドレス: ${body.email}\n\n${body.message}`,
         )
-        window.location.href = `mailto:support@mamoruinfra.com?subject=${subject}&body=${mailBody}`
         setSent(true)
     }
 
@@ -51,8 +51,8 @@ export default function ContactPage() {
                         <p className="text-sm text-slate-600">
                             メールアプリからそのまま送信してください。<br />
                             メーラーが起動しない場合は、直接
-                            <a href="mailto:support@mamoruinfra.com" className="text-brand-600 underline ml-1">
-                                support@mamoruinfra.com
+                            <a href={`mailto:${SUPPORT_EMAIL}`} className="text-brand-600 underline ml-1">
+                                {SUPPORT_EMAIL}
                             </a>
                             までご連絡ください。
                         </p>

@@ -117,7 +117,7 @@ export const NOT_KEPT_ANSWER: Pick<HelpTopic, "answer" | "points"> = {
     points: [{ text: "この点検票を閉じずに、電波の届く所で**「保存」**を押してください。" }],
 }
 
-const isBeforeLogin = (pathname: string) => /^\/(login|signup|forgot-password|update-password)\/?$/.test(pathname)
+export const isBeforeLogin = (pathname: string) => /^\/(login|signup|forgot-password|update-password)\/?$/.test(pathname)
 
 export const helpTopicsAt = (pathname: string): readonly HelpTopic[] =>
     isBeforeLogin(pathname) ? [...BEFORE_LOGIN, ...ON_THE_WAY] : ON_THE_WAY

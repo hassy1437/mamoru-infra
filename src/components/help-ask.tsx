@@ -5,11 +5,11 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { ArrowUp, ChevronRight, Loader2, Mail, X } from "lucide-react"
 import { useOnline } from "@/hooks/use-online"
+import { useSupportContact } from "@/hooks/use-support-contact"
 import {
     HELP_CLOSED_WORDS, HELP_QUESTION_MAX, helpScreenOf, isHelpAskResponse, splitNames, splitPhrases,
     type HelpAskResponse, type HelpClosed, type HelpGate, type HelpReply,
 } from "@/lib/help-ask"
-import { SUPPORT_EMAIL, supportMailto } from "@/lib/support-contact"
 
 /** 例。★「よくある困りごと」の一覧に無いもの・このまま聞けるもの */
 const EXAMPLES = ["途中でやめたら消える？", "去年と同じ建物を、また点検する", "若い人にも使ってもらいたい"] as const
@@ -253,13 +253,14 @@ const Phrases = ({ text }: { text: string }) => <>{splitPhrases(text).map((part,
 
 /** 「運営に聞く」。押すと、メールの書きかけが開く（送るのは本人）。★メールのアプリが無いパソコンのために、アドレスも字で出す */
 export function AskOperator({ question }: { question?: string }) {
+    const { email, mailto } = useSupportContact()
     return (
         <div className="mt-3.5">
-            <a href={supportMailto("点検アプリについて", question ? `聞きたいこと:\n${question}\n` : undefined)} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-lg border-2 border-slate-300 bg-white text-base font-bold text-slate-900">
+            <a href={mailto("点検アプリについて", question ? `聞きたいこと:\n${question}\n` : undefined)} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-lg border-2 border-slate-300 bg-white text-base font-bold text-slate-900">
                 <Mail className="h-5 w-5" aria-hidden="true" />
                 運営に聞く（メール）
             </a>
-            <p className="mt-1.5 break-all text-center text-sm text-slate-700">{SUPPORT_EMAIL}</p>
+            <p className="mt-1.5 break-all text-center text-sm text-slate-700">{email}</p>
         </div>
     )
 }

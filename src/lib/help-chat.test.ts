@@ -67,7 +67,7 @@ describe("文で聞く（2027-01-01・外のチャットをやめて、アプリ
         expect(chat).toMatch(/\{!outside && \(\s*<div className=\{asking \? "flex min-h-0 flex-1 flex-col" : "hidden"\}>\s*<HelpAsk/)
     })
     it("使えないときは、同じ所に「運営に聞く」を出す", () => {
-        expect(chat).toMatch(/\{canWrite \? \([\s\S]*?文で聞く[\s\S]*?\) : \([\s\S]*?supportMailto\([\s\S]*?運営に聞く/)
+        expect(chat).toMatch(/\{canWrite \? \([\s\S]*?文で聞く[\s\S]*?\) : \([\s\S]*?href=\{mailto\([\s\S]*?運営に聞く/)
     })
     it("★使えるか分かるまでは押せなくする（押すときに「運営に聞く」へ替わると、押しまちがえる）", () => {
         expect(chat).toContain("useState<HelpGate | null>(null)")
@@ -77,7 +77,7 @@ describe("文で聞く（2027-01-01・外のチャットをやめて、アプリ
         expect(chat).toContain('now ?? before ?? "ok"')
     })
     it("使えるときも、一覧の終わりから運営に聞ける", () => {
-        expect(chat).toMatch(/!topic && canWrite && gate && \([\s\S]*?supportMailto\([\s\S]*?運営に聞く（メール）/)
+        expect(chat).toMatch(/!topic && canWrite && gate && \([\s\S]*?href=\{mailto\([\s\S]*?運営に聞く（メール）/)
     })
     it("★届いたか分からない回は同じ番号で、答えられなかった回は新しい番号で聞き直す", () => {
         expect(ask).toContain('const id = turn.status === "failed" ? crypto.randomUUID() : turn.id')

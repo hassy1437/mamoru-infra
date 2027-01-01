@@ -102,14 +102,14 @@ export default function PrivacyPage() {
                         </ul>
                     </section>
 
-                    {/* ★2027-01-01（src/components/help-chat.tsx）。チャットの事業者・つなぐ時を変えたら、ここも直す。
-                        事業者の名前・集める情報・AI の事業者に送ることは、dify.ai/privacy と dify.ai/terms、記録が残ることは docs.dify.ai の Logs による（同日に読んだ） */}
+                    {/* ★2027-01-01（src/lib/help-ask-server.ts・src/app/api/help/ask/route.ts）。送る先・送るもの・残す日数を変えたら、ここも直す（日数は DB の purge-help-questions と同じ）。
+                        送る先の会社・学習に使わないこと・残すかは同社の定めによることは、Anthropic の商用の規約とデータの扱いのページによる（同日に読んだ） */}
                     <section className="space-y-3">
-                        <h2 className="text-lg font-bold text-slate-900">8. 「困ったとき」のチャット</h2>
+                        <h2 className="text-lg font-bold text-slate-900">8. 「困ったとき」の「文で聞く」</h2>
                         <ul className="list-disc pl-6 space-y-1">
-                            <li>「困ったとき」の「文で聞く」では、LangGenius, Inc.（米国）のサービス「Dify」を使います。「文で聞く」を開くまで、同社とはつながりません。</li>
-                            <li>「文で聞く」を開くと、IP アドレスやブラウザの種類などの情報が同社へ送られます。同社が Cookie などを使う場合があります。</li>
-                            <li>書いた文は同社へ送られ、答えを作るために、同社を通じて AI の事業者にも送られます。書いた文と答えは同社に記録として残り、運営も見ることができます。</li>
+                            <li>「文で聞く」では、AI が答えを作ります。書いた文（続けて聞いたときは、それまでのやり取りも）と、開いていた画面の種類を、本サービスから Anthropic, PBC（米国）へ送ります。利用者のお名前・メールアドレスや、点検の内容を、本サービスが付けて送ることはありません。</li>
+                            <li>同社は、送られた文を、運営の許可なく AI の学習に使いません。同社で残すかどうかと、その期間は、同社の定めによります。</li>
+                            <li>書いた文と答えは、聞いた方・日時・画面の種類と一緒に、本サービスに 90 日残し、そのあと自動で消します。回数と費用の確認と、答えをよくするために、運営が見ます。</li>
                             <li>お客様のお名前・ご連絡先・物件の住所などの個人の情報は、書かないでください。</li>
                         </ul>
                     </section>
@@ -123,7 +123,7 @@ export default function PrivacyPage() {
 
                     <section className="space-y-3">
                         <h2 className="text-lg font-bold text-slate-900">10. お問い合わせ</h2>
-                        <p>プライバシーに関するお問い合わせは、お問い合わせページからご連絡ください。</p>
+                        <p>プライバシーに関するお問い合わせは、<Link href="/contact" className="font-semibold text-brand-700 underline">お問い合わせのページ</Link>からご連絡ください。</p>
                     </section>
                 </div>
             </main>

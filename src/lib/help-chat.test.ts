@@ -1,7 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { HELP_CHAT_URL } from "@/lib/help-chat"
 
 /**
  * 「困ったとき」（2026-12-31）。右下に浮く丸いボタンをやめて、画面の上の帯から開く。答えの中身は help-answers.test.ts。
@@ -47,43 +46,52 @@ describe("右下に浮くボタンに戻さない", () => {
     })
 })
 
-describe("文で聞く（外のチャット）", () => {
-    it("★個人の情報を書かないように、いつも出しておく（閉じる × を付けない）", () => {
-        const words = chat.replace(/<[^>]+>/g, "")
-        expect(words).toContain("外部のサービス（Dify）です")
+describe("文で聞く（2027-01-01・外のチャットをやめて、アプリの中で答える）", () => {
+    const ask = read("src/components/help-ask.tsx")
+    const words = ask.replace(/<[^>]+>/g, "")
+    it("★外のチャットを埋め込まない・つながない", () => {
+        const found = sources.filter(({ src }) => /udify\.app|dify\.ai|<iframe[^>]*困ったとき/.test(src)).map(({ file }) => file)
+        expect(found).toEqual([])
+    })
+    it("★AI が答えることと、個人の情報を書かないことを、いつも出しておく（閉じる × を付けない）", () => {
+        expect(words).toContain("AI が答えます。まちがうこともあります。")
         expect(words).toContain("お客様のお名前・ご連絡先・物件の住所などの個人の情報は、書かないでください。")
-        expect(chat).not.toContain("sessionStorage")
+        // やり取りの数・上限・圏外で、出したり消したりしない（いちばん上の帯に、条件なしで置く）
+        const top = ask.slice(ask.indexOf('<div className="shrink-0 border-b'), ask.indexOf('<div className="min-h-0 flex-1'))
+        expect(top).toContain("個人の情報は、")
+        expect(top).not.toMatch(/&& \(|\? \(/)
+        expect(ask + chat).not.toMatch(/sessionStorage|localStorage/)
     })
-    it("★「文で聞く」を押すまで、外のサービスとつながない", () => {
-        expect(chat).toMatch(/const \[visit, setVisit\] = useState\(0\)/)
-        expect(chat).toMatch(/\{visit > 0 && \(online \|\| connected\) && \(\s*<iframe key=\{visit\}/)
-        expect(chat.match(/setVisit\(/g)?.length).toBe(1)
-        expect(chat.match(/<iframe/g)?.length).toBe(1)
-        // つなぐのは、「文で聞く」を押したときと、その面のまま開き直したときだけ
-        expect(chat.match(/connect\(\)/g)?.length).toBe(2)
-        expect(chat).toContain('onClick={() => { connect(); setView("ask") }}')
-        expect(chat).toContain("if (asking) connect()\n")
+    it("★ログインの画面では出さず、やり取りも捨てる（次の人に見せない）", () => {
+        expect(chat).toContain('const canWrite = !outside && gate !== "off"')
+        expect(chat).toMatch(/\{!outside && \(\s*<div className=\{asking \? "flex min-h-0 flex-1 flex-col" : "hidden"\}>\s*<HelpAsk/)
     })
-    it("つながらなかったときは、押し直すと読み直す。つながったあとは消さない", () => {
-        expect(chat).toContain("if (!connected) setVisit((n) => n + 1)")
-        expect(chat).toContain('event.source === frame.current?.contentWindow && event.data?.type === "dify-chatbot-iframe-ready"')
+    it("使えないときは、同じ所に「運営に聞く」を出す", () => {
+        expect(chat).toMatch(/\{canWrite \? \([\s\S]*?文で聞く[\s\S]*?\) : \([\s\S]*?supportMailto\([\s\S]*?運営に聞く/)
     })
-    it("声の入力は使わないので、マイクを許さない", () => {
-        expect(chat).toMatch(/allow="[^"]+"/)
-        expect(chat).not.toContain("microphone")
+    it("★使えるか分かるまでは押せなくする（押すときに「運営に聞く」へ替わると、押しまちがえる）", () => {
+        expect(chat).toContain("useState<HelpGate | null>(null)")
+        expect(chat).toMatch(/onClick=\{\(\) => setView\("ask"\)\} disabled=\{!gate\}/)
+        // 返事が来ないまま、押せないままにしない
+        expect(chat).toContain("AbortSignal.timeout(4000)")
+        expect(chat).toContain('now ?? before ?? "ok"')
     })
-    it("待っている間と圏外のときに、次にすることを出す（チャットに重ねない）", () => {
-        expect(chat).toContain("チャットを開いています…")
-        expect(chat).toContain("閉じて、もう一度押してください。")
-        expect(chat).toContain("電波が戻ると、使えます。")
-        expect(chat).not.toContain("absolute")
+    it("使えるときも、一覧の終わりから運営に聞ける", () => {
+        expect(chat).toMatch(/!topic && canWrite && gate && \([\s\S]*?supportMailto\([\s\S]*?運営に聞く（メール）/)
     })
-    it("プライバシーポリシーに、外のサービスのことを書いてある", () => {
-        const privacy = read("src/app/privacy/page.tsx")
-        expect(privacy).toContain("「困ったとき」の「文で聞く」では、LangGenius, Inc.（米国）のサービス「Dify」を使います。")
-        expect(chat).toContain("文で聞く")
+    it("★届いたか分からない回は同じ番号で、答えられなかった回は新しい番号で聞き直す", () => {
+        expect(ask).toContain('const id = turn.status === "failed" ? crypto.randomUUID() : turn.id')
+        expect(ask).toContain("status: \"lost\"")
     })
-    it("開く先は、外のサービスのチャットの画面", () => {
-        expect(HELP_CHAT_URL).toMatch(/^https:\/\/udify\.app\/chatbot\/[A-Za-z0-9]+$/)
+    it("★改行では送らない・書いている字は 16px より大きい（iPhone が拡大しない）", () => {
+        expect(ask).not.toMatch(/onKeyDown|enterKeyHint/)
+        expect(ask).toMatch(/<textarea[\s\S]*?text-\[17px\]/)
+    })
+    it("プライバシーポリシーに、どこへ何を送るかを書いてある", () => {
+        const privacy = read("src/app/privacy/page.tsx").replace(/<[^>]+>/g, "")
+        expect(privacy).toContain("「文で聞く」では、AI が答えを作ります。")
+        expect(privacy).toContain("本サービスから Anthropic, PBC（米国）へ送ります。")
+        expect(privacy).toContain("本サービスに 90 日残し、そのあと自動で消します。")
+        expect(privacy).not.toContain("Dify")
     })
 })

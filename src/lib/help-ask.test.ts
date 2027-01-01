@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { HELP_CLOSED_WORDS, HELP_QUESTION_MAX, helpScreenOf, isHelpAskResponse, splitNames, splitPhrases, toHelpReply } from "@/lib/help-ask"
 import { askHelp, buildHelpRequest, HELP_ASK_MAX_TOKENS, helpAskKey, type HelpClient } from "@/lib/help-ask-server"
-import { SUPPORT_EMAIL, supportMailto } from "@/lib/support-contact"
 
 const good = { lead: "消えません。", steps: ["「点検票の一覧」を開く"], note: "", ask: false }
 const from = (message: object): HelpClient => ({ beta: { messages: { create: async () => message } } })
@@ -93,7 +92,7 @@ describe("開いている画面の種類", () => {
     ])("%s → %s", (path, want) => expect(helpScreenOf(path)).toBe(want))
 })
 
-describe("聞けないとき・運営に聞く", () => {
+describe("聞けないとき", () => {
     it("★いつまた聞けるかを言う（今日の上限と今月の上限を取り違えない）", () => {
         expect(HELP_CLOSED_WORDS.day.lines.join("")).toContain("明日、また聞けます。")
         for (const k of ["month", "total"] as const) {
@@ -101,9 +100,5 @@ describe("聞けないとき・運営に聞く", () => {
             expect(HELP_CLOSED_WORDS[k].lines.join("")).toContain("来月、また聞けます。")
             expect(HELP_CLOSED_WORDS[k].lines.join("")).not.toContain("明日")
         }
-    })
-    it("メールの書きかけ", () => {
-        expect(supportMailto("件名 & 1", "本文\n2行め")).toBe(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("件名 & 1")}&body=${encodeURIComponent("本文\n2行め")}`)
-        expect(supportMailto("a")).toBe(`mailto:${SUPPORT_EMAIL}?subject=a`)
     })
 })

@@ -5,10 +5,12 @@ import Link from "next/link"
 import { Building2, Mail, CheckCircle2 } from "lucide-react"
 
 import { ACTION_BUTTON_FULL } from "@/lib/action-button"
-import { SUPPORT_EMAIL, supportMailto } from "@/lib/support-contact"
+import { useSupportContact } from "@/hooks/use-support-contact"
+import { supportMailto } from "@/lib/support-contact"
 
 export default function ContactPage() {
     const [sent, setSent] = useState(false)
+    const { email } = useSupportContact()
 
     async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
         e.preventDefault()
@@ -51,8 +53,8 @@ export default function ContactPage() {
                         <p className="text-sm text-slate-600">
                             メールアプリからそのまま送信してください。<br />
                             メーラーが起動しない場合は、直接
-                            <a href={`mailto:${SUPPORT_EMAIL}`} className="text-brand-600 underline ml-1">
-                                {SUPPORT_EMAIL}
+                            <a href={`mailto:${email}`} className="text-brand-600 underline ml-1">
+                                {email}
                             </a>
                             までご連絡ください。
                         </p>

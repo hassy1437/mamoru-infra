@@ -6,10 +6,10 @@ import { ChevronLeft, Mail, MessageCircle, X } from "lucide-react"
 import { HelpAnswer, HelpTopicList } from "@/components/help-answers"
 import HelpAsk from "@/components/help-ask"
 import HelpButton from "@/components/help-button"
+import { useSupportContact } from "@/hooks/use-support-contact"
 import { helpTopicsAt, isBeforeLogin } from "@/lib/help-answers"
 import { isHelpGate, type HelpGate } from "@/lib/help-ask"
 import { onHelpAsked } from "@/lib/help-open"
-import { SUPPORT_EMAIL, supportMailto } from "@/lib/support-contact"
 
 /** 窓の下に並ぶボタン */
 const WIDE = "inline-flex min-h-14 w-full items-center justify-center gap-1.5 rounded-md border bg-white text-base font-semibold"
@@ -40,6 +40,7 @@ export default function HelpChat() {
     const pathname = usePathname()
     const topics = helpTopicsAt(pathname)
     const outside = isBeforeLogin(pathname)
+    const { email, mailto } = useSupportContact()
     const sheet = useRef<HTMLDialogElement>(null)
     const heading = useRef<HTMLHeadingElement>(null)
     /** 見ている面。"list" … 一覧／"ask" … 文で聞く／そのほか … 困りごとの id */
@@ -110,7 +111,7 @@ export default function HelpChat() {
                                 : <HelpTopicList topics={topics} onPick={setView} />}
                             {/* ★AI に聞きたくない人のために、運営への道も一覧の終わりに置く（使えないときは、下のボタンが「運営に聞く」になる） */}
                             {!topic && canWrite && gate && (
-                                <a href={supportMailto("点検アプリについて")} className="mx-auto my-2 flex min-h-12 w-fit items-center gap-1.5 px-3 text-base font-semibold text-slate-700 underline underline-offset-4">
+                                <a href={mailto("点検アプリについて")} className="mx-auto my-2 flex min-h-12 w-fit items-center gap-1.5 px-3 text-base font-semibold text-slate-700 underline underline-offset-4">
                                     <Mail className="h-5 w-5" aria-hidden="true" />
                                     運営に聞く（メール）
                                 </a>
@@ -133,7 +134,7 @@ export default function HelpChat() {
                                 文で聞く
                             </button>
                         ) : (
-                            <a href={supportMailto("点検アプリについて")} className={`${WIDE} border-brand-600 text-brand-800`}>
+                            <a href={mailto("点検アプリについて")} className={`${WIDE} border-brand-600 text-brand-800`}>
                                 <Mail className="h-5 w-5" aria-hidden="true" />
                                 運営に聞く
                             </a>
@@ -143,7 +144,7 @@ export default function HelpChat() {
                             閉じる
                         </button>
                         {/* ★メールのアプリが無いパソコンでは、押しても何も開かない。アドレスを字でも出す */}
-                        {!canWrite && <p className="col-span-2 break-all pb-1 text-center text-sm text-slate-700">運営のメール: {SUPPORT_EMAIL}</p>}
+                        {!canWrite && <p className="col-span-2 break-all pb-1 text-center text-sm text-slate-700">運営のメール: {email}</p>}
                     </div>
                 )}
             </dialog>
